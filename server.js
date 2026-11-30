@@ -32,9 +32,9 @@ app.use((req, res, next) => {
   next();
 });
 
-// Body parsing with generous limit for project uploads & settings
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+// Body parsing with generous limit for project uploads & settings (Multiple images support)
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // Auth Endpoints (BUG-04 Server-side Auth)
 app.post('/api/auth/login', (req, res) => {

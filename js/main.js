@@ -135,11 +135,21 @@ let portfolioData = [
   }
 ];
 
+let currentModalImages = [];
+let currentModalImgIndex = 0;
+
 function openPortfolioModal(index) {
   const data = portfolioData[index];
   if (!data) return;
 
-  document.getElementById('modal-img').src = data.img;
+  // Extract all images
+  currentModalImages = Array.isArray(data.images) && data.images.length > 0 
+    ? data.images 
+    : (data.img ? [data.img] : []);
+  currentModalImgIndex = 0;
+
+  updateModalImage();
+
   document.getElementById('modal-badge').innerText = data.badge;
   document.getElementById('modal-location').innerHTML = `<i class="fa-solid fa-location-dot mr-1"></i> ${data.location}`;
   document.getElementById('modal-title').innerText = data.title;
@@ -152,6 +162,66 @@ function openPortfolioModal(index) {
   modal.classList.remove('hidden');
   modal.classList.add('flex');
   document.body.style.overflow = 'hidden';
+}
+
+function updateModalImage() {
+  const imgEl = document.getElementById('modal-img');
+  const prevBtn = document.getElementById('modal-img-prev');
+  const nextBtn = document.getElementById('modal-img-next');
+  const counterEl = document.getElementById('modal-img-counter');
+  const thumbsContainer = document.getElementById('modal-thumbnails');
+
+  if (!currentModalImages || currentModalImages.length === 0) {
+    if (imgEl) imgEl.src = '';
+    if (prevBtn) prevBtn.classList.add('hidden');
+    if (nextBtn) nextBtn.classList.add('hidden');
+    if (counterEl) counterEl.classList.add('hidden');
+    if (thumbsContainer) thumbsContainer.classList.add('hidden');
+    return;
+  }
+
+  if (imgEl) imgEl.src = currentModalImages[currentModalImgIndex];
+
+  if (currentModalImages.length > 1) {
+    if (prevBtn) prevBtn.classList.remove('hidden');
+    if (nextBtn) nextBtn.classList.remove('hidden');
+    if (counterEl) {
+      counterEl.classList.remove('hidden');
+      counterEl.innerText = `${currentModalImgIndex + 1} / ${currentModalImages.length}`;
+    }
+    if (thumbsContainer) {
+      thumbsContainer.classList.remove('hidden');
+      thumbsContainer.innerHTML = currentModalImages.map((src, i) => `
+        <button type="button" onclick="setModalImageIndex(${i})" class="w-14 h-10 rounded-lg overflow-hidden shrink-0 border-2 transition cursor-pointer ${i === currentModalImgIndex ? 'border-amber-500 scale-105 shadow-xs' : 'border-transparent opacity-60 hover:opacity-100'}">
+          <img src="${src}" class="w-full h-full object-cover">
+        </button>
+      `).join('');
+    }
+  } else {
+    if (prevBtn) prevBtn.classList.add('hidden');
+    if (nextBtn) nextBtn.classList.add('hidden');
+    if (counterEl) counterEl.classList.add('hidden');
+    if (thumbsContainer) thumbsContainer.classList.add('hidden');
+  }
+}
+
+function prevModalImage(e) {
+  if (e) e.stopPropagation();
+  if (currentModalImages.length <= 1) return;
+  currentModalImgIndex = (currentModalImgIndex - 1 + currentModalImages.length) % currentModalImages.length;
+  updateModalImage();
+}
+
+function nextModalImage(e) {
+  if (e) e.stopPropagation();
+  if (currentModalImages.length <= 1) return;
+  currentModalImgIndex = (currentModalImgIndex + 1) % currentModalImages.length;
+  updateModalImage();
+}
+
+function setModalImageIndex(i) {
+  currentModalImgIndex = i;
+  updateModalImage();
 }
 
 function closePortfolioModal() {
@@ -538,8 +608,13 @@ window.addEventListener('click', (e) => {
   if (e.target === reviewModal) closeWriteReviewModal();
 });
 
-// Close modals with Escape key
+// Close modals with Escape key & arrow keys for image modal
 window.addEventListener('keydown', (e) => {
+  const portfolioModal = document.getElementById('portfolio-modal');
+  if (portfolioModal && !portfolioModal.classList.contains('hidden')) {
+    if (e.key === 'ArrowLeft') prevModalImage(e);
+    if (e.key === 'ArrowRight') nextModalImage(e);
+  }
   if (e.key === 'Escape') {
     closePortfolioModal();
     closeServiceModal();
@@ -556,11 +631,19 @@ async function loadDynamicPortfolio() {
     const projects = await getPortfolioProjects();
     if (projects && projects.length > 0) {
       portfolioData = projects;
-      grid.innerHTML = projects.map((p, idx) => `
+      grid.innerHTML = projects.map((p, idx) => {
+        const imgs = Array.isArray(p.images) && p.images.length > 0 ? p.images : (p.img ? [p.img] : []);
+        const cover = imgs[0] || p.img || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80';
+        return `
         <div class="portfolio-item bg-white rounded-2xl overflow-hidden border border-zinc-200 hover:shadow-md transition cursor-pointer group" data-category="${escapeHtml(p.category || 'house')}" onclick="openPortfolioModal(${idx})">
           <div class="aspect-[16/10] overflow-hidden bg-zinc-100 relative">
-            <img src="${escapeHtml(p.img || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80')}" alt="${escapeHtml(p.title)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" onerror="this.src='https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80'">
+            <img src="${escapeHtml(cover)}" alt="${escapeHtml(p.title)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" onerror="this.src='https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80'">
             <span class="absolute top-3 left-3 bg-white/95 backdrop-blur-sm text-[10px] font-semibold text-zinc-800 px-2.5 py-0.5 rounded-full shadow-xs">${escapeHtml(p.badge || 'ผลงาน')}</span>
+            ${imgs.length > 1 ? `
+              <span class="absolute bottom-2.5 right-2.5 bg-black/70 backdrop-blur-sm text-white px-2 py-0.5 rounded-full text-[10px] font-medium flex items-center gap-1 shadow-xs">
+                <i class="fa-regular fa-images"></i> ${imgs.length} รูป
+              </span>
+            ` : ''}
           </div>
           <div class="p-4 space-y-1">
             <div class="text-[11px] text-zinc-400">${escapeHtml(p.location || 'กรุงเทพและปริมณฑล')} • ${escapeHtml(p.area || '')}</div>
@@ -571,7 +654,8 @@ async function loadDynamicPortfolio() {
             </div>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       setupPortfolioFilters();
     }

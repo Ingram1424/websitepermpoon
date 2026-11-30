@@ -352,7 +352,16 @@ function executeLocalQuery(text, params = []) {
       writeLocalDb(db);
       return { rows: [] };
     }
-    return { rows: db.portfolio || INITIAL_DATA.portfolio };
+    const rows = (db.portfolio || INITIAL_DATA.portfolio).map(p => {
+      const data = p.data || {};
+      const images = Array.isArray(data.images) && data.images.length > 0 ? data.images : (p.images || (p.img ? [p.img] : []));
+      return {
+        ...p,
+        img: p.img || (images[0] || ''),
+        data: { ...data, images }
+      };
+    });
+    return { rows };
   }
   if (lower.includes('into portfolio')) {
     const [id, title, category, badge, location, img, desc, area, duration, status, dataStr] = params;
