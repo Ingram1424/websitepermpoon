@@ -222,13 +222,100 @@ function nextModalImage(e) {
 function setModalImageIndex(i) {
   currentModalImgIndex = i;
   updateModalImage();
+  const lb = document.getElementById('image-lightbox');
+  if (lb && !lb.classList.contains('hidden')) {
+    updateLightboxView();
+  }
 }
 
 function closePortfolioModal() {
+  closeLightbox();
   const modal = document.getElementById('portfolio-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
   document.body.style.overflow = 'auto';
+}
+
+// 4.1 Fullscreen Lightbox
+function openLightbox() {
+  if (!currentModalImages || currentModalImages.length === 0) return;
+  const lb = document.getElementById('image-lightbox');
+  if (!lb) return;
+
+  updateLightboxView();
+  lb.classList.remove('hidden');
+  lb.classList.add('flex');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const lb = document.getElementById('image-lightbox');
+  if (lb) {
+    lb.classList.add('hidden');
+    lb.classList.remove('flex');
+  }
+}
+
+function closeLightboxOnBackdrop(e) {
+  if (e.target && e.target.id === 'lightbox-img') return;
+  closeLightbox();
+}
+
+function updateLightboxView() {
+  const lbImg = document.getElementById('lightbox-img');
+  const lbPrev = document.getElementById('lightbox-prev');
+  const lbNext = document.getElementById('lightbox-next');
+  const lbCounter = document.getElementById('lightbox-counter');
+  const lbTitle = document.getElementById('lightbox-title');
+  const lbThumbs = document.getElementById('lightbox-thumbnails');
+
+  const modalTitle = document.getElementById('modal-title');
+  if (lbTitle && modalTitle) {
+    lbTitle.innerText = modalTitle.innerText || '';
+  }
+
+  if (lbImg && currentModalImages[currentModalImgIndex]) {
+    lbImg.src = currentModalImages[currentModalImgIndex];
+  }
+
+  if (currentModalImages.length > 1) {
+    if (lbPrev) lbPrev.classList.remove('hidden');
+    if (lbNext) lbNext.classList.remove('hidden');
+    if (lbCounter) {
+      lbCounter.classList.remove('hidden');
+      lbCounter.innerText = `${currentModalImgIndex + 1} / ${currentModalImages.length}`;
+    }
+    if (lbThumbs) {
+      lbThumbs.classList.remove('hidden');
+      lbThumbs.innerHTML = currentModalImages.map((src, i) => `
+        <button type="button" onclick="setLightboxImageIndex(${i})" class="w-12 h-9 rounded-lg overflow-hidden shrink-0 border-2 transition cursor-pointer ${i === currentModalImgIndex ? 'border-amber-400 scale-105 shadow-md' : 'border-transparent opacity-50 hover:opacity-100'}">
+          <img src="${src}" class="w-full h-full object-cover">
+        </button>
+      `).join('');
+    }
+  } else {
+    if (lbPrev) lbPrev.classList.add('hidden');
+    if (lbNext) lbNext.classList.add('hidden');
+    if (lbCounter) lbCounter.classList.add('hidden');
+    if (lbThumbs) lbThumbs.classList.add('hidden');
+  }
+}
+
+function prevLightboxImage(e) {
+  if (e) e.stopPropagation();
+  prevModalImage();
+  updateLightboxView();
+}
+
+function nextLightboxImage(e) {
+  if (e) e.stopPropagation();
+  nextModalImage();
+  updateLightboxView();
+}
+
+function setLightboxImageIndex(i) {
+  setModalImageIndex(i);
+  updateLightboxView();
 }
 
 // 5. Service Detail Modal
@@ -608,8 +695,24 @@ window.addEventListener('click', (e) => {
   if (e.target === reviewModal) closeWriteReviewModal();
 });
 
-// Close modals with Escape key & arrow keys for image modal
+// Close modals with Escape key & arrow keys for image modal & lightbox
 window.addEventListener('keydown', (e) => {
+  const lightbox = document.getElementById('image-lightbox');
+  if (lightbox && !lightbox.classList.contains('hidden')) {
+    if (e.key === 'Escape') {
+      closeLightbox();
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
+      prevLightboxImage(e);
+      return;
+    }
+    if (e.key === 'ArrowRight') {
+      nextLightboxImage(e);
+      return;
+    }
+  }
+
   const portfolioModal = document.getElementById('portfolio-modal');
   if (portfolioModal && !portfolioModal.classList.contains('hidden')) {
     if (e.key === 'ArrowLeft') prevModalImage(e);

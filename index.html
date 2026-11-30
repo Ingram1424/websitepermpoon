@@ -1427,9 +1427,15 @@
         <i class="fa-solid fa-xmark"></i>
       </button>
 
-      <!-- Main Visual Viewport with Nav Arrows -->
-      <div class="h-64 sm:h-80 w-full relative bg-zinc-950 flex items-center justify-center overflow-hidden group">
-        <img id="modal-img" src="" alt="ภาพผลงาน" class="w-full h-full object-cover transition-opacity duration-200">
+      <!-- Main Visual Viewport with Nav Arrows & Zoom Trigger -->
+      <div onclick="openLightbox()" class="h-64 sm:h-80 w-full relative bg-zinc-950 flex items-center justify-center overflow-hidden group cursor-zoom-in">
+        <img id="modal-img" src="" alt="ภาพผลงาน" class="w-full h-full object-cover transition-all duration-300 group-hover:scale-[1.02]">
+
+        <!-- Fullscreen Button Hint -->
+        <div class="absolute top-3 left-3 bg-black/60 hover:bg-black/80 backdrop-blur-sm text-white px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition opacity-90 group-hover:opacity-100 shadow-xs pointer-events-none">
+          <i class="fa-solid fa-expand text-[10px]"></i>
+          <span>กดดูภาพเต็ม</span>
+        </div>
 
         <!-- Navigation Arrows for Multi-image -->
         <button id="modal-img-prev" onclick="prevModalImage(event)" class="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/90 text-white flex items-center justify-center text-sm transition hidden shadow-lg cursor-pointer z-10" aria-label="ภาพก่อนหน้า">
@@ -1478,6 +1484,39 @@
           </a>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- FULLSCREEN IMAGE LIGHTBOX -->
+  <div id="image-lightbox" class="fixed inset-0 z-[100] bg-black/95 backdrop-blur-md hidden items-center justify-center p-2 sm:p-6 transition-all duration-300 select-none">
+    <!-- Close Button -->
+    <button onclick="closeLightbox()" class="absolute top-4 right-4 z-30 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center text-lg transition cursor-pointer backdrop-blur-sm" title="ปิดภาพเต็ม (Esc)">
+      <i class="fa-solid fa-xmark"></i>
+    </button>
+
+    <!-- Prev Arrow Button -->
+    <button id="lightbox-prev" onclick="prevLightboxImage(event)" class="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-30 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center text-xl transition cursor-pointer backdrop-blur-sm shadow-xl hidden" title="ภาพก่อนหน้า (ลูกศรซ้าย)">
+      <i class="fa-solid fa-chevron-left"></i>
+    </button>
+
+    <!-- Next Arrow Button -->
+    <button id="lightbox-next" onclick="nextLightboxImage(event)" class="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-30 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center text-xl transition cursor-pointer backdrop-blur-sm shadow-xl hidden" title="ภาพถัดไป (ลูกศรขวา)">
+      <i class="fa-solid fa-chevron-right"></i>
+    </button>
+
+    <!-- Image Counter & Title Header -->
+    <div class="absolute top-4 left-4 z-30 flex items-center gap-3 text-white">
+      <span id="lightbox-counter" class="bg-white/15 backdrop-blur-sm px-3 py-1.5 rounded-full font-mono text-xs">1 / 1</span>
+      <span id="lightbox-title" class="hidden sm:inline-block text-zinc-300 text-xs font-medium max-w-md truncate"></span>
+    </div>
+
+    <!-- Main Lightbox Image Viewport -->
+    <div class="w-full h-full flex items-center justify-center p-2 sm:p-4" onclick="closeLightboxOnBackdrop(event)">
+      <img id="lightbox-img" src="" alt="ภาพผลงานขนาดเต็ม" class="max-w-[96vw] max-h-[88vh] object-contain rounded-xl shadow-2xl transition-all duration-200">
+    </div>
+
+    <!-- Bottom Thumbnail Strip for Multi-image -->
+    <div id="lightbox-thumbnails" class="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex gap-2 p-1.5 bg-black/60 backdrop-blur-md rounded-2xl max-w-[90vw] overflow-x-auto hidden">
     </div>
   </div>
 
@@ -1556,9 +1595,9 @@
   </div>
 
   <!-- Database & Config SDK -->
-  <script src="js/firebase-config.js?v=20261130_01"></script>
+  <script src="js/firebase-config.js?v=20261130_02"></script>
 
   <!-- Main JavaScript Logic -->
-  <script src="js/main.js?v=20261130_01"></script>
+  <script src="js/main.js?v=20261130_02"></script>
 </body>
 </html>
