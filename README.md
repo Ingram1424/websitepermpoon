@@ -1,36 +1,81 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# เพิ่มพูน คอนทรัคชั่น — เว็บบริษัท + หลังบ้านแอดมิน
 
-## Getting Started
+แยกเป็น 2 แอปใน repo เดียว คุยกันผ่าน HTTP เท่านั้น
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+phoemphoon/
+├─ frontend/   Next.js 16 — หน้าเว็บ + หน้าแอดมิน (/admin) · ไม่ต่อ DB/S3 โดยตรง
+└─ backend/    NestJS 12 + Prisma 7 + PostgreSQL + S3 — API ล้วน (ไม่มี UI)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+```
+เบราว์เซอร์ ──► frontend (Next.js)
+                 ├─ หน้าเว็บ / หน้าแอดมิน  ──► backend  GET /api/content, /api/admin/session
+                 └─ /api/*  และ  /media/*   ──► proxy ──► backend  (คุกกี้แอดมินยังเป็น first-party)
+backend ──► PostgreSQL · S3 · LINE (แจ้งเตือน inquiry)
+```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+ผู้ใช้เห็นแค่โดเมนของ frontend — backend ไม่ต้องเปิดสู่สาธารณะ
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## รันบนเครื่อง dev (tw-dev)
 
-## Learn More
+พอร์ตใช้ช่วงส่วนตัวของตัวเอง (`/opt/projects/0-tw-migrate/bin/tw ports`) และ bind `127.0.0.1`
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+# 1) backend  (ไม่มี DATABASE_URL → ใช้ไฟล์ .data/db.json อัตโนมัติ)
+cd backend && cp .env.example .env     # หรือ: tw env dev phoemphoon > .env && chmod 600 .env
+npm install && npm run dev             # PORT ใน .env, เช่น 30420
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# 2) frontend
+cd frontend && cp .env.example .env    # PORT=30410  BACKEND_URL=http://127.0.0.1:30420
+npm install && npm run dev -- -H 127.0.0.1
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Environment variables
 
-## Deploy on Vercel
+**backend/.env**
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| ชื่อ | จำเป็น | ใช้ทำอะไร |
+|---|---|---|
+| `PORT`, `HOST` | | พอร์ต / ที่อยู่ที่ฟัง (container ตั้ง `HOST=0.0.0.0`) |
+| `DATABASE_URL` | prod | PostgreSQL |
+| `SESSION_SECRET` | ใช่ | เซ็นคุกกี้แอดมิน |
+| `ADMIN_PASSWORD` | ครั้งแรก | รหัสเริ่มต้นแอดมิน (เปลี่ยนในหลังบ้านแล้วเก็บเป็น hash) |
+| `S3_*` | ถ้าอัปโหลดรูป | endpoint / bucket / key |
+| `LINE_CHANNEL_TOKEN`, `LINE_NOTIFY_TO` | ไม่บังคับ | ส่ง LINE เมื่อมี inquiry ใหม่ |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+**frontend/.env**
+
+| ชื่อ | จำเป็น | ใช้ทำอะไร |
+|---|---|---|
+| `BACKEND_URL` | ใช่ | ที่อยู่ backend (อ่านตอนรัน ไม่ฝังตอน build) |
+| `SITE_URL` | แนะนำ | โดเมนจริง ใช้ใน sitemap / canonical / Open Graph |
+| `PORT` | | พอร์ตของ frontend |
+
+## สัญญาระหว่างสองฝั่ง (API contract)
+
+- ประเภทข้อมูล `Site / Hero / Service` และ `ProjectDTO / ReviewDTO` ประกาศซ้ำ 2 ที่: `backend/src/content/` ↔ `frontend/lib/content.ts`, `frontend/lib/data.ts` — **แก้ฝั่งหนึ่งต้องแก้อีกฝั่งด้วย**
+- ข้อความ error ทุกอันมีรูป `{ "success": false, "error": "..." }`
+- ค่าเริ่มต้นของเนื้อหาที่แอดมินแก้ได้ (site / hero / services) อยู่ที่ `backend/src/content/defaults.ts`
+
+## ทดสอบ
+
+```bash
+cd backend  && npm test            # รหัสผ่าน, seed, ไฟล์ DB สำหรับ dev
+cd backend  && npm run test:api    # ต้องรัน backend อยู่ (BASE_URL, ADMIN_PASSWORD)
+cd frontend && npm test            # UI + ข้อมูลหน้าเว็บ
+cd frontend && npm run test:api    # ทดสอบทั้งระบบ: frontend → proxy → backend (ต้องรันทั้งสองตัว)
+```
+
+## Deploy
+
+ผ่าน admin เท่านั้น: `tw-admin deploy phoemphoon --ref <commit>` (ดู `/opt/projects/0-tw-migrate/RULES.md`)
+
+แต่ละแอปมี `Dockerfile` ของตัวเอง:
+
+| | build context | พอร์ตใน container | health |
+|---|---|---|---|
+| frontend | `frontend/` | 3000 | `GET /health` |
+| backend | `backend/` | 3001 (ตั้ง `PORT`) | `GET /health` — รัน `prisma migrate deploy` ตอน start |
+
+ต้องขอ service ที่ 2 ใน `requests/phoemphoon.yaml` (`prod.extra_ports: [api]`) และตั้ง `BACKEND_URL` ของ frontend ให้ชี้ backend — ให้ admin ยืนยันวิธีต่อ container ทั้งสองก่อน
