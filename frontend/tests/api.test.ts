@@ -18,6 +18,8 @@ const call = async (method: string, url: string, body?: unknown, auth = true) =>
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };
 };
 const home = () => fetch(BASE + "/").then((r) => r.text());
+// projects live on their own page (/projects), reviews are still on the home page
+const projectsPage = () => fetch(BASE + "/projects").then((r) => r.text());
 const skip = (name: string, fn: () => Promise<void>) => test(name, async (t) => { if (!up) return t.skip("server not running"); await fn(); });
 
 skip("public pages respond", async () => {
@@ -34,14 +36,14 @@ skip("project: create -> shown on site -> update -> delete", async () => {
   const title = "TEST-" + Date.now();
   const body = { title, category: "build", badge: "T", location: "-", desc: "", area: "-", duration: "-", status: null, images: [] };
   assert.equal((await call("POST", "/api/admin/projects", body)).status, 200);
-  assert.ok((await home()).includes(title));
+  assert.ok((await projectsPage()).includes(title));
   const items = (await call("GET", "/api/admin/projects")).json.items;
   assert.equal(items[0].title, title, "new project is listed first");
   const id = items.find((p: any) => p.title === title).id;
   assert.equal((await call("PUT", "/api/admin/projects", { ...body, id, title: title + "-v2" })).status, 200);
-  assert.ok((await home()).includes(title + "-v2"));
+  assert.ok((await projectsPage()).includes(title + "-v2"));
   assert.equal((await call("DELETE", `/api/admin/projects?id=${id}`)).status, 200);
-  assert.ok(!(await home()).includes(title));
+  assert.ok(!(await projectsPage()).includes(title));
   assert.equal((await call("POST", "/api/admin/projects", { title: "" })).status, 400);
 });
 

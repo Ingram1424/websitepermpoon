@@ -25,3 +25,7 @@ export const stepImage = (title: string, index: number) => find(STEP_PHOTOS, tit
 /** Portfolio category (build | renovation | interior | extension) -> cover photo. */
 const CATEGORY: Record<string, string> = { build: "service1_construction", renovation: "service2_renovation", interior: "service3_interior_builtin", extension: "service4_kitchen_roof_carport" };
 export const categoryImage = (key: string) => (CATEGORY[key] ? url(CATEGORY[key]) : null);
+
+/** Smaller copy (800px wide) of the four category photos, for portfolio cards; the detail window keeps the full-size file. */
+const CARD_THUMBS = new Set(Object.values(CATEGORY).map(url));
+export const cardThumb = (src: string) => (CARD_THUMBS.has(src) ? src.replace("/photos/", "/photos/card/") : src);

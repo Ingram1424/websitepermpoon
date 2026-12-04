@@ -78,7 +78,7 @@ test("default content is intact", () => {
   assert.equal(defaultHero.lines.length, 3);
   assert.equal(defaultServices.length, 6);
   assert.match(defaultSite.phone, /^\d{3}-\d{3}-\d{4}$/);
-  assert.equal(defaultSite.regNo, "");
+  assert.equal(defaultSite.regNo, "0105569095178");
   for (const k of ["rateBuild", "rateRenovate", "rateInterior", "rateExtension"] as const) assert.ok(defaultSite[k] > 0, k);
 });
 

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { serviceOptions } from "@/lib/content";
 import { StarPicker } from "./Stars";
-import { PREFILL_EVENT, type Prefill } from "@/lib/contact";
+import { PREFILL_EVENT, PREFILL_KEY, type Prefill } from "@/lib/contact";
 
 async function send(url: string, body: Record<string, unknown>) {
   let r: Response;
@@ -38,13 +38,14 @@ export function InquiryForm() {
   const { state, submit } = useSubmit("/api/inquiries");
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    const on = (e: Event) => {
-      const { service, details } = (e as CustomEvent<Prefill>).detail ?? {};
+    const apply = ({ service, details }: Prefill) => {
       const f = ref.current;
       if (!f) return;
       if (service) { const sel = f.elements.namedItem("service") as HTMLSelectElement | null; if (sel && [...sel.options].some((o) => o.value === service)) sel.value = service; }
       if (details) ((f.elements.namedItem("details") as HTMLTextAreaElement).value = details);
     };
+    try { const saved = sessionStorage.getItem(PREFILL_KEY); if (saved) { sessionStorage.removeItem(PREFILL_KEY); apply(JSON.parse(saved) as Prefill); } } catch { /* ignore */ }
+    const on = (e: Event) => apply((e as CustomEvent<Prefill>).detail ?? {});
     window.addEventListener(PREFILL_EVENT, on);
     return () => window.removeEventListener(PREFILL_EVENT, on);
   }, []);

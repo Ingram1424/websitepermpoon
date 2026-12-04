@@ -1,5 +1,5 @@
 import type { Site } from "@/lib/content";
-import { lineHref } from "@/lib/contact";
+import LineLink from "./LineLink";
 import CallLink from "./CallLink";
 import { Reveal } from "./Motion";
 
@@ -13,8 +13,8 @@ export default function CtaBand({ site, title, sub }: { site: Site; title: strin
           <p className="mt-2 text-white/80">{sub}</p>
         </div>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-          <a href="#contact" className="btn btn-arrow bg-white text-accent hover:bg-sky-100">นัดสำรวจหน้างานฟรี</a>
-          <a href={lineHref(site.lineId)} target="_blank" rel="noopener noreferrer" className="btn bg-[#06C755] text-white hover:brightness-95">ทักไลน์ {site.lineId}</a>
+          <a href="/contact" className="btn bg-white text-accent hover:bg-sky-100">นัดสำรวจหน้างานฟรี</a>
+          <LineLink lineId={site.lineId} className="btn bg-[#06C755] text-white hover:brightness-95">ทักไลน์ {site.lineId}</LineLink>
           <CallLink phone={site.phone} className="btn border-[1.5px] border-white/80 text-white hover:bg-white hover:text-accent">โทร {site.phone}</CallLink>
         </div>
       </Reveal>

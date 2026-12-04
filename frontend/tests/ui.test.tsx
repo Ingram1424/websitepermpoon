@@ -151,14 +151,14 @@ test("Header: burger opens and closes the mobile menu; menu links close it", asy
   assert.equal(burger.getAttribute("aria-expanded"), "true");
   await click(menu()!.querySelector("a")!);
   assert.equal(menu(), null);
-  assert.equal(h.querySelector('a[href="/admin"]')?.getAttribute("aria-label"), "ตั้งค่า (ระบบหลังบ้าน)");
+  assert.equal(h.querySelector('a[href="/admin"]'), null, "admin link lives in the footer, not the header");
 });
 
 test("MobileTabBar: five tabs pointing at existing section ids", async () => {
   const ids = ["top", "services", "projects", "estimator", "contact"];
   const h = await mount(<MobileTabBar />);
   const links = [...h.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-  assert.deepEqual(links, ids.map((i) => "#" + i));
+  assert.deepEqual(links, ids.map((i) => (i === "contact" || i === "projects" ? "/" + i : "/#" + i)));
   assert.equal(h.querySelector('[aria-current="true"]')?.textContent, "หน้าแรก");
 });
 

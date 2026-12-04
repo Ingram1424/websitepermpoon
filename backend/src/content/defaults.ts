@@ -10,10 +10,10 @@ export type Site = {
 export const defaultSite: Site = {
   companyName: "บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด",
   tagline: "รับเหมาก่อสร้าง ปรับปรุงรีโนเวท ซ่อมแซมอาคาร รวมทั้งระบบประปาและระบบสุขาภิบาล",
-  phone: "089-123-4567", phone2: "02-987-6543", lineId: "@permpoon", email: "contact@phoemphoon.com",
-  address: "เลขที่ 19/57 ซอยเลียบคลองสอง 27 แขวงสามวาตะวันตก เขตคลองสามวา กรุงเทพมหานคร 10510",
+  phone: "062-989-5256", phone2: "", lineId: "@permpoon", email: "phoemphoon.pp@gmail.com",
+  address: "สำนักงานใหญ่ เลขที่ 19/57 ซอยเลียบคลองสอง 27 แขวงสามวาตะวันตก เขตคลองสามวา กรุงเทพมหานคร 10510",
   workDays: "จันทร์ - เสาร์: 08:30 - 17:30 น.",
-  regNo: "", license: "",
+  regNo: "0105569095178", license: "",
   rateBuild: 14500, rateRenovate: 6500, rateInterior: 9000, rateExtension: 8500,
 };
 

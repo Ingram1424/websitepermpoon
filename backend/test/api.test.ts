@@ -79,7 +79,8 @@ skip("upload: auth required, image types only", async () => {
 
 skip("login throttle: repeated wrong passwords from one address get 429 (other addresses unaffected)", async () => {
   const attempt = (ip: string, password: string) => fetch(BASE + "/api/admin/login", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify({ password }) });
-  const ip = "203.0.113." + (Date.now() % 200 + 20);
+  const r = (n: number) => Math.floor(Math.random() * n);
+  const ip = `10.${r(256)}.${r(256)}.${r(254) + 1}`; // wide random range: the server remembers failures for 15 min, so reruns must not collide
   const codes: number[] = [];
   for (let i = 0; i < 6; i++) codes.push((await attempt(ip, "wrong" + i)).status);
   assert.deepEqual(codes.slice(0, 5), [401, 401, 401, 401, 401]);

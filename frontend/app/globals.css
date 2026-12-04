@@ -34,7 +34,7 @@
 
 html { scroll-behavior: smooth; scroll-padding-top: 96px; }
 html { font-size: 16px; color-scheme: light; accent-color: var(--accent); }
-h1, h2, h3 { text-wrap: balance; }
+h1, h2, h3 { text-wrap: balance;  line-height: 1.35; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); overflow-x: hidden; line-height: 1.65; }
 /* keyboard users: always show where focus is */
 :focus-visible { outline: 3px solid var(--accent-2); outline-offset: 3px; }
@@ -47,7 +47,7 @@ body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); o
 @media (min-width: 2560px) { html { font-size: 18px; } .container-x { width: min(1480px, 100% - 8rem); } }
 
 /* ---------- buttons & fields ---------- */
-.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .6rem; padding: .85rem 1.7rem; font-weight: 700; letter-spacing: .02em; transition: background .25s, color .25s, transform .25s, box-shadow .25s; cursor: pointer; border-radius: 12px; }
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .6rem; padding: .85rem 1.7rem; font-weight: 700; letter-spacing: 0; transition: background .25s, color .25s, transform .25s, box-shadow .25s; cursor: pointer; border-radius: 12px; }
 .btn-accent { background: linear-gradient(180deg, #15509e 0%, var(--accent) 100%); color: #fff; box-shadow: 0 6px 18px -8px rgba(12,60,122,.7); }
 .btn-accent:hover { background: var(--ink); transform: translateY(-2px); box-shadow: 0 12px 24px -10px rgba(8,26,53,.8); }
 .btn-ghost { border: 1.5px solid var(--accent); color: var(--accent); background: transparent; }
@@ -58,8 +58,8 @@ body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); o
 .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(12,60,122,.12); }
 
 /* ---------- typography helpers ---------- */
-.eyebrow { color: var(--accent-2); font-family: var(--font-mono); font-weight: 700; letter-spacing: .18em; font-size: .75rem; text-transform: uppercase; }
-.tag { display: inline-block; font-family: var(--font-mono); font-size: .7rem; font-weight: 700; letter-spacing: .1em; padding: .25rem .75rem; border-radius: 999px; background: var(--accent); color: #fff; }
+.eyebrow { color: var(--accent-2); font-family: var(--font-mono); font-weight: 700; letter-spacing: .08em; font-size: .75rem; text-transform: uppercase; }
+.tag { display: inline-block; font-family: var(--font-mono); font-size: .7rem; font-weight: 700; letter-spacing: .04em; padding: .25rem .75rem; border-radius: 999px; background: var(--accent); color: #fff; }
 .tag-soft { background: var(--panel-2); color: var(--accent); }
 
 /* ---------- drawing-sheet look ---------- */
@@ -109,7 +109,7 @@ input[type="range"].rng::-moz-range-thumb { width: 18px; height: 18px; backgroun
 @media (min-width: 1024px) and (max-height: 800px) { .hero-bullets { display: none; } }
 
 /* ---------- extension studio ---------- */
-.ext-note { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: .06em; }
+.ext-note { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
 .ext-fade { opacity: 0; transition: opacity .5s ease; pointer-events: none; }
 .ext-fade.on { opacity: 1; }
 .ext-grow, .ext-slide { transform-box: fill-box; }

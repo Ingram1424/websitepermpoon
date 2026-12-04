@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { about, areas, faqs, guarantees, officeMap, steps, type Hero, type Service, type Site } from "@/lib/content";
 import { CountUp, HeroDepth, Reveal } from "./Motion";
 import AreaExplorer from "./AreaExplorer";
@@ -10,7 +11,7 @@ export function SectionHead({ n, en, th, sub, desc, dark = false }: { n: string;
   return (
     <Reveal className="mx-auto mb-10 max-w-3xl text-center sm:mb-14">
       <p className={`eyebrow ${dark ? "!text-sky-300" : ""}`}>{en} / {th}</p>
-      <h2 className={`mt-4 font-display text-xl font-black leading-tight sm:text-2xl md:text-3xl xl:text-4xl ${dark ? "text-white" : ""}`}>{sub ?? th}</h2>
+      <h2 className={`mt-4 font-display text-xl font-black leading-[1.4] sm:text-2xl md:text-3xl xl:text-4xl ${dark ? "text-white" : ""}`}>{sub ?? th}</h2>
       <span aria-hidden className="mx-auto mt-5 block h-1 w-14 rounded-full bg-gradient-to-r from-accent to-accent2" />
       {desc && <p className={`mt-5 text-base sm:text-lg ${dark ? "text-white/70" : "text-muted"}`}>{desc}</p>}
     </Reveal>
@@ -19,45 +20,39 @@ export function SectionHead({ n, en, th, sub, desc, dark = false }: { n: string;
 
 export function HeroSection({ hero, site }: { hero: Hero; site?: Site }) {
   return (
+    <>
     <section id="top" className="relative bg-ink text-white">
       <div className="relative">
         <HeroDepth>
-          <img src="/photos/hero.jpg" alt="" width={1920} height={1080} fetchPriority="high" decoding="async" className="block h-auto w-full opacity-[.7] lg:opacity-[.5] lg:h-[min(82vh,56.25vw)] lg:object-cover lg:object-center" />
+          <img src="/photos/hero.jpg" alt="" width={1920} height={1080} fetchPriority="high" decoding="async" className="block h-auto w-full opacity-[.7] lg:opacity-[.5] lg:h-[max(26rem,calc(100svh-6.4rem))] lg:object-cover lg:object-center" />
         </HeroDepth>
         <div aria-hidden className="absolute inset-0 hidden lg:block" style={{ backgroundImage: "linear-gradient(to top, #081a35 0%, rgba(8,26,53,.88) 30%, rgba(8,26,53,.35) 62%, rgba(8,26,53,0) 100%)" }} />
         <div className="container-x relative py-10 lg:absolute lg:inset-x-0 lg:bottom-0 lg:py-10">
           <p className="eyebrow !text-sky-300">{hero.eyebrow}</p>
-          <h1 className="mt-4 max-w-5xl font-display text-[2.4rem] font-black leading-[1.12] [text-shadow:0_4px_28px_rgba(8,26,53,.65)] sm:text-6xl lg:text-[clamp(2.25rem,min(4vw,7vh),4.5rem)]">
+          <h1 className="mt-4 max-w-5xl font-display text-[2.4rem] font-black leading-[1.3] [text-shadow:0_4px_28px_rgba(8,26,53,.65)] sm:text-6xl lg:text-[clamp(2.25rem,min(4vw,7vh),4.5rem)]">
             <span className="hero-line block" style={{ animationDelay: ".05s" }}>{hero.lines[0]}</span>
             <span className="hero-line block text-white/90 sm:pl-8 lg:pl-[4vw]" style={{ animationDelay: ".2s" }}>{hero.lines[1]}</span>
             <span className="hero-line mt-2 block sm:pl-16 lg:pl-[8vw]" style={{ animationDelay: ".35s" }}><span className="inline-block bg-sky-300/15 px-3 py-0.5 text-sky-300 backdrop-blur-[2px] sm:px-4">{hero.lines[2]}</span></span>
           </h1>
           <p className="hero-line mt-6 max-w-2xl text-base text-white/85 sm:text-xl lg:mt-5 lg:text-[clamp(1rem,2.2vh,1.3rem)]" style={{ animationDelay: ".5s" }}>{hero.subtitle}</p>
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:mt-5">
-            <a href="#contact" className="btn btn-arrow bg-white !px-8 !py-4 text-lg text-accent shadow-[0_14px_34px_-12px_rgba(255,255,255,.55)] hover:bg-sky-100">นัดหมายสำรวจหน้างานฟรี</a>
-            {site && <a href={lineHref(site.lineId)} target="_blank" rel="noopener noreferrer" className="btn bg-[#06C755] !py-4 text-white hover:brightness-95">ทักไลน์ถามราคา</a>}
-            <div className="grid grid-cols-2 sm:contents">
-            <a href="#projects" className="inline-flex min-h-11 items-center justify-center px-2 text-sm font-bold text-white/85 underline decoration-white/40 underline-offset-4 transition hover:text-white">ดูผลงานจริง</a>
-            <a href="#estimator" className="inline-flex min-h-11 items-center justify-center px-2 text-sm font-bold text-white/85 underline decoration-white/40 underline-offset-4 transition hover:text-white">คำนวณราคาก่อน</a>
-            </div>
-          </div>
           <ul className="hero-bullets mt-7 grid max-w-xl gap-x-8 gap-y-2.5 text-sm font-semibold sm:grid-cols-2 lg:mt-5">
             {["สัญญามาตรฐาน BOQ ชัดเจน", "วิศวกรคุมงานทุกสัปดาห์", "รับประกันโครงสร้าง 1-5 ปี", "นัดหมายสำรวจหน้างานฟรี"].map((t) => <li key={t} className="flex items-center gap-3"><span className="h-2.5 w-2.5 shrink-0 bg-sky-300" />{t}</li>)}
           </ul>
         </div>
       </div>
-      <div className="relative border-t border-white/10 bg-ink">
-        <div className="container-x grid grid-cols-2 lg:grid-cols-4">
-          {hero.stats.map((s) => (
-            <div key={s.label} className="border-white/10 px-4 py-6 sm:px-5 sm:py-8 max-lg:odd:border-r max-lg:[&:nth-child(-n+2)]:border-b lg:[&:not(:last-child)]:border-r">
-              <p className="font-mono text-[13px] font-bold tracking-[.25em] text-sky-300">{s.label}</p>
-              <p className="mt-2 font-display text-3xl font-black text-white sm:text-4xl xl:text-5xl"><CountUp value={s.value} /></p>
-              <p className="mt-2 text-sm text-white/65">{s.caption}</p>
-            </div>
-          ))}
-        </div>
+    </section>
+    <section aria-label="สถิติบริษัท" className="bg-bg py-3 sm:py-4">
+      <div className="container-x grid grid-cols-2 lg:grid-cols-4">
+        {hero.stats.map((s) => (
+          <div key={s.label} className="border-line px-3 py-2 text-center sm:px-5 sm:py-2.5 max-lg:odd:border-r max-lg:[&:nth-child(-n+2)]:border-b lg:[&:not(:last-child)]:border-r">
+            <p className="font-mono text-xs font-bold tracking-[.12em] text-accent sm:text-[13px]">{s.label}</p>
+            <p className="font-display text-2xl font-black leading-[1.2] text-fg sm:text-3xl xl:text-4xl"><CountUp value={s.value} /></p>
+            <p className="text-[13px] leading-[1.4] text-muted">{s.caption}</p>
+          </div>
+        ))}
       </div>
     </section>
+  </>
   );
 }
 
@@ -106,7 +101,7 @@ export function ServicesSection({ services }: { services: Service[] }) {
                   <p className="mt-3 text-muted">{s.desc}</p>
                 </div>
                 <ul className="flex flex-wrap content-start gap-2 lg:col-span-3">{s.points.map((p) => <li key={p} className="rounded-full border border-line bg-white px-3.5 py-1.5 text-sm font-semibold text-accent">{p}</li>)}</ul>
-                <a href="#contact" className="btn-arrow inline-flex items-center gap-2 self-start text-sm font-bold text-accent after:h-[2px] after:w-5 after:bg-current after:transition-all hover:after:w-8 lg:col-span-2 lg:justify-end"><span>{i === services.length - 1 ? "นัดหมายสำรวจหน้างานฟรี" : "ดูขอบเขตงานและมาตรฐาน"}</span></a>
+                <a href="/contact" className={`inline-flex items-center gap-2 self-start text-sm font-bold text-accent lg:col-span-2 lg:justify-end ${i === services.length - 1 ? "" : "btn-arrow after:h-[2px] after:w-5 after:bg-current after:transition-all hover:after:w-8"}`}><span>{i === services.length - 1 ? "นัดหมายสำรวจหน้างานฟรี" : "ดูขอบเขตงานและมาตรฐาน"}</span></a>
               </article>
             </Reveal>
           ))}
@@ -186,7 +181,7 @@ export function TrustSection({ site }: { site: Site }) {
           <Reveal delay={120} className="sheet p-6 sm:p-8 lg:col-span-2">
             <p className="eyebrow">VERIFY / ตรวจสอบบริษัทได้</p>
             <dl className="mt-4 space-y-3 text-sm">
-              {facts.map(([k, v]) => <div key={k}><dt className="font-mono text-[13px] tracking-wider text-accent2">{k}</dt><dd className="mt-0.5 font-semibold">{v}</dd></div>)}
+              {facts.map(([k, v]) => <div key={k}><dt className="font-mono text-[13px] tracking-normal text-accent2">{k}</dt><dd className="mt-0.5 font-semibold">{v}</dd></div>)}
             </dl>
             <a href={gmaps} target="_blank" rel="noopener noreferrer" className="btn btn-ghost mt-5 w-full !py-2.5 text-sm">ดูที่ตั้งบนแผนที่</a>
           </Reveal>
@@ -240,7 +235,7 @@ export function OfficeMap({ site }: { site: Site }) {
         <iframe title="แผนที่สำนักงานใหญ่ บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด" src={embed} loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen className="h-[340px] w-full border-0 sm:h-[420px] lg:h-[520px]" />
         <div className="flex flex-wrap items-center justify-between gap-3 px-2 pb-1 pt-3">
           <p className="text-sm text-muted">{site.address}</p>
-          <a href={gmaps} target="_blank" rel="noopener noreferrer" className="btn btn-accent btn-arrow !px-5 !py-2 text-sm">เปิดใน Google Maps</a>
+          <a href={gmaps} target="_blank" rel="noopener noreferrer" className="btn btn-accent !px-5 !py-2 text-sm">เปิดใน Google Maps</a>
         </div>
       </div>
     </Reveal>
@@ -272,10 +267,10 @@ export function Footer({ site }: { site: Site }) {
       <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink via-ink/85 to-ink/70" />
       <div className="container-x relative flex flex-col justify-between gap-8 lg:flex-row lg:items-center">
         <div className="flex items-center gap-4"><img src="/logo.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" width={640} height={159} className="h-12 w-auto object-contain" /><p className="max-w-xs text-white/60">{site.tagline}</p></div>
-        <nav className="flex flex-wrap gap-x-7 gap-y-1 font-semibold [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center"><a className="transition hover:text-white" href="#about">ประวัติบริษัท</a><a className="transition hover:text-white" href="#services">บริการ</a><a className="transition hover:text-white" href="#projects">ผลงาน</a><a className="transition hover:text-white" href="#contact">ติดต่อเรา</a></nav>
+        <nav className="flex flex-wrap gap-x-7 gap-y-1 font-semibold [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center"><Link className="transition hover:text-white" href="/#about">ประวัติบริษัท</Link><Link className="transition hover:text-white" href="/#services">บริการ</Link><Link className="transition hover:text-white" href="/projects">ผลงาน</Link><a className="transition hover:text-white" href="/contact">ติดต่อเรา</a></nav>
       </div>
       {(site.regNo || site.license) && <p className="container-x relative mt-6 text-xs text-white/50">{[site.regNo && `ทะเบียนนิติบุคคล ${site.regNo}`, site.license && site.license].filter(Boolean).join(" · ")}</p>}
-      <p className="container-x relative mt-10 border-t border-white/10 pt-6 font-mono text-xs">© 2026 Poemphoon Construction Co., Ltd. All rights reserved.</p>
+      <p className="container-x relative mt-10 border-t border-white/10 pt-6 font-mono text-xs">© 2026 Poemphoon Construction Co., Ltd. All rights reserved. <Link href="/admin" aria-label="เข้าสู่ระบบ" className="ml-2 text-white/25 transition hover:text-white/60">· เข้าสู่ระบบ</Link></p>
     </footer>
   );
 }

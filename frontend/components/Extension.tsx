@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import type { Service } from "@/lib/content";
 import { Reveal } from "./Motion";
 import { serviceImage } from "@/lib/photos";
@@ -114,7 +115,7 @@ export default function ExtensionStudio({ services = [] }: { services?: Service[
             <h3 className="font-display text-xl font-black leading-snug sm:text-2xl">{cur.s.title}</h3>
             <p className="mt-3 text-muted">{cur.s.desc}</p>
             <ul className="mt-5 space-y-3">{cur.s.points.map((p) => <li key={p} className="border-l-[3px] border-accent bg-bg py-2.5 pl-4 pr-3 text-sm font-semibold">{p}</li>)}</ul>
-            <div className="mt-7 flex flex-wrap gap-3"><a href="#contact" className="btn btn-accent btn-arrow">นัดหมายสำรวจหน้างานฟรี</a><a href="#projects" className="btn btn-ghost">ดูผลงานจริงที่ผ่านมา</a></div>
+            <div className="mt-7 flex flex-wrap gap-3"><a href="/contact" className="btn btn-accent">นัดหมายสำรวจหน้างานฟรี</a><Link href="/projects" className="btn btn-ghost">ดูผลงานจริงที่ผ่านมา</Link></div>
           </div>
         </div>
       </div>

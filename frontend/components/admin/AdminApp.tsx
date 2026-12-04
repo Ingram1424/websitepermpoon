@@ -1,6 +1,5 @@
 "use client";
 import { StarPicker, Stars } from "@/components/Stars";
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Hero, Service, Site } from "@/lib/content";
 import type { ProjectDTO, ReviewDTO } from "@/lib/data";
@@ -112,10 +111,12 @@ export default function AdminApp({ initialAuthed, preview }: { initialAuthed: bo
         <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-line bg-white px-4 py-3 sm:px-5 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button className="btn btn-ghost !px-3 !py-1.5 text-sm lg:!hidden" onClick={() => setMenu(!menu)}>{menu ? "ปิดเมนู" : "เมนู"}</button>
-            <div className="min-w-0"><h1 className="truncate font-display text-lg font-black leading-tight sm:text-xl">{TITLES[tab].label}</h1><p className="hidden text-xs text-muted sm:block">{TITLES[tab].hint}</p></div>
+            <div className="min-w-0"><h1 className="truncate font-display text-lg font-black leading-[1.4] sm:text-xl">{TITLES[tab].label}</h1><p className="hidden text-xs text-muted sm:block">{TITLES[tab].hint}</p></div>
           </div>
           <div className="flex items-center gap-3 text-sm">
-            <Link href="/" target="_blank" className={`${btnSm} btn-ghost hidden sm:inline-flex`}>ดูหน้าเว็บ</Link>
+            {/* hard navigation on purpose: the public page must be fetched fresh after admin edits */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+            <a href="/" target="_blank" rel="noopener" className={`${btnSm} btn-ghost hidden sm:inline-flex`}>ดูหน้าเว็บ</a>
             <button onClick={async () => { await api("/api/admin/logout", "POST"); setAuthed(false); }} className="font-bold text-muted transition hover:text-accent">ออกจากระบบ</button>
           </div>
         </header>
@@ -141,7 +142,7 @@ function Login({ onDone }: { onDone: () => void }) {
     <div className="grid min-h-screen lg:grid-cols-2">
       <div className="blueprint-fine relative hidden flex-col justify-between bg-ink p-12 text-white lg:flex">
         <img src="/logo-light.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="h-14 w-auto object-contain" />
-        <div><p className="font-mono text-xs tracking-[.3em] text-sky-300">PERMPOON / BACK OFFICE</p><h1 className="mt-4 font-display text-5xl font-black leading-tight">จัดการผลงาน<br />และลูกค้า<br />ในที่เดียว</h1><p className="mt-5 max-w-sm text-white/65">เพิ่มผลงานใหม่ ตอบลูกค้าที่ติดต่อเข้ามา และแก้ข้อมูลบนหน้าเว็บได้เอง ไม่ต้องแก้โค้ด</p></div>
+        <div><p className="font-mono text-xs tracking-[.3em] text-sky-300">PERMPOON / BACK OFFICE</p><h1 className="mt-4 font-display text-5xl font-black leading-[1.4]">จัดการผลงาน<br />และลูกค้า<br />ในที่เดียว</h1><p className="mt-5 max-w-sm text-white/65">เพิ่มผลงานใหม่ ตอบลูกค้าที่ติดต่อเข้ามา และแก้ข้อมูลบนหน้าเว็บได้เอง ไม่ต้องแก้โค้ด</p></div>
         <p className="font-mono text-xs text-white/40">เฉพาะทีมงานเพิ่มพูน</p>
       </div>
       <div className="grid place-items-center p-6">
@@ -151,8 +152,10 @@ function Login({ onDone }: { onDone: () => void }) {
           <p className="mt-2 text-muted">กรอกรหัสผ่านของทีมงานเพื่อเข้าจัดการเว็บไซต์</p>
           <div className="mt-8"><Field l="รหัสผ่าน"><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} className={inp} autoComplete="current-password" /></Field></div>
           {err && <p className="mt-3 border-l-4 border-red-600 bg-red-50 p-3 text-sm font-semibold text-red-800">{err}</p>}
-          <button className="btn btn-accent btn-arrow mt-6 w-full">เข้าสู่ระบบ</button>
-          <Link href="/" className="mt-5 block text-center text-sm font-semibold text-muted transition hover:text-accent">กลับหน้าเว็บไซต์</Link>
+          <button className="btn btn-accent mt-6 w-full">เข้าสู่ระบบ</button>
+          {/* hard navigation on purpose: the public page must be fetched fresh after admin edits */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/" className="mt-5 block text-center text-sm font-semibold text-muted transition hover:text-accent">กลับหน้าเว็บไซต์</a>
         </form>
       </div>
     </div>

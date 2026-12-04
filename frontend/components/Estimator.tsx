@@ -46,7 +46,7 @@ export default function Estimator({ site }: { site: Site }) {
       <div className="container-x relative">
         <Reveal className="mx-auto mb-10 max-w-3xl text-center sm:mb-14">
           <p className="eyebrow !text-sky-300">COST ESTIMATOR / ประเมินราคา</p>
-          <h2 className="mt-4 font-display text-xl font-black leading-tight sm:text-2xl md:text-3xl xl:text-4xl">ประเมินงบประมาณเบื้องต้น</h2>
+          <h2 className="mt-4 font-display text-xl font-black leading-[1.4] sm:text-2xl md:text-3xl xl:text-4xl">ประเมินงบประมาณเบื้องต้น</h2>
           <p className="mt-5 text-base text-white/70 sm:text-lg">คำนวณงบประมาณคร่าวๆ เพื่อวางแผนงานได้อย่างสบายใจ</p>
         </Reveal>
         <div className="grid gap-10 lg:grid-cols-5">
@@ -78,7 +78,7 @@ export default function Estimator({ site }: { site: Site }) {
               <div className="flex justify-between gap-4"><dt className="text-muted">ระยะเวลาก่อสร้าง</dt><dd className="font-bold">{estimator.timeline(area)}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-muted">สำรวจหน้างาน & BOQ</dt><dd className="font-bold">ฟรี ไม่มีค่าใช้จ่าย</dd></div>
             </dl>
-            <a href="#contact" onClick={() => prefillInquiry({ service: ({ build: "สร้างบ้านใหม่", renovate: "รีโนเวทบ้าน/คอนโด", interior: "ตกแต่งภายใน บิวท์อิน", extension: "งานต่อเติมครัว/โรงรถ" } as Record<string, string>)[type.key], details: `ประเมินเบื้องต้น: ${type.label} เกรด ${estimator.tiers[tier].label} ${area} ตร.ม. ประมาณ ฿${th(total)}` })} className="btn btn-accent btn-arrow mt-7 w-full">ขอใบเสนอราคาอย่างเป็นทางการ</a>
+            <a href="/contact" onClick={() => prefillInquiry({ service: ({ build: "สร้างบ้านใหม่", renovate: "รีโนเวทบ้าน/คอนโด", interior: "ตกแต่งภายใน บิวท์อิน", extension: "งานต่อเติมครัว/โรงรถ" } as Record<string, string>)[type.key], details: `ประเมินเบื้องต้น: ${type.label} เกรด ${estimator.tiers[tier].label} ${area} ตร.ม. ประมาณ ฿${th(total)}` })} className="btn btn-accent mt-7 w-full">ขอใบเสนอราคาอย่างเป็นทางการ</a>
             <p className="mt-3 text-xs text-muted">* เป็นราคาประมาณการเบื้องต้น ราคาจริงขึ้นกับหน้างานและสเปกวัสดุ</p>
           </div>
         </div>
