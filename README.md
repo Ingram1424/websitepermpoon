@@ -79,6 +79,18 @@ T=$(mktemp -d); PW="Test-$(openssl rand -hex 8)"
 (cd frontend && BASE_URL=http://127.0.0.1:30411 ADMIN_PASSWORD=$PW npm run test:api)
 ```
 
+ชุดทดสอบทั้งหมด (รันกับชุดแยกข้างบนเท่านั้น):
+
+| ชนิด | คำสั่ง |
+|---|---|
+| Unit / UI (React ใน jsdom) | `cd backend && npm test` · `cd frontend && npm test` |
+| API (หลังบ้าน / ผ่านเว็บ) | `npm run test:api` (ทั้ง backend และ frontend) |
+| E2E หน้าแอดมิน (คลิก พิมพ์ บันทึก กับระบบจริง) | `cd frontend && BASE_URL=… ADMIN_PASSWORD=… npm run test:admin` |
+| Smoke / System / Integration / E2E journey | `ADMIN_PASSWORD=… DATA_DIR=$T python3 scripts/system-test.py` |
+| Edge states (เนื้อหาแปลก ๆ ต้องไม่ทำหน้าพัง) | `ADMIN_PASSWORD=… python3 scripts/edge-states-test.py` |
+
+หมายเหตุ: ขอลิงก์กู้รหัสได้สูงสุด 6 ฉบับ/ชั่วโมงทั้งเว็บ ถ้ารันชุดทดสอบถี่ ๆ ให้รีสตาร์ต backend ของชุดทดสอบก่อน (ตัวนับอยู่ในหน่วยความจำ)
+
 ## Deploy
 
 ผ่าน admin เท่านั้น: `tw-admin deploy phoemphoon --ref <commit>` (ดู `/opt/projects/0-tw-migrate/RULES.md`)

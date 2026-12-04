@@ -33,9 +33,11 @@ async function api<T = Record<string, unknown>>(url: string, method = "GET", bod
   } catch {
     return { success: false, error: "เชื่อมต่อไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่" } as never; // network error: callers always get a result, so "busy" states reset
   }
-  // Session expired: tell the app so it shows the login screen instead of a generic error (a wrong password on login is also 401, so skip that call).
-  if (r.status === 401 && !url.endsWith("/login")) window.dispatchEvent(new Event("pp-unauth"));
-  return r.json().catch(() => ({ success: false, error: "เซิร์ฟเวอร์ไม่ตอบกลับ" }));
+  const data = await r.json().catch(() => ({ success: false, error: "เซิร์ฟเวอร์ไม่ตอบกลับ" }));
+  // Session expired: show the login screen instead of a generic error. Only the guard's own "unauthorized" means that —
+  // other 401s (wrong password on login, wrong *current* password when changing it) are ordinary errors to show on the button.
+  if (r.status === 401 && (data as { error?: string }).error === "unauthorized") window.dispatchEvent(new Event("pp-unauth"));
+  return data;
 }
 
 function useList<T>(url: string, say: Say) {
