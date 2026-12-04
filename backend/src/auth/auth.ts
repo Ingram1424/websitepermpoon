@@ -29,7 +29,12 @@ export async function verifyPassword(pw: string) {
   const stored = await getSetting<string>("adminPasswordHash");
   if (stored) return checkHash(pw, stored);
   const envPw = process.env.ADMIN_PASSWORD; // bootstrap / preview mode
-  return !!envPw && eq(pw, envPw);
+  return bootstrapPasswordUsable(envPw) && eq(pw, envPw!);
+}
+
+/** In production the bootstrap password from the environment must be at least 8 characters; a weak one (e.g. a dev "1234") is refused. */
+export function bootstrapPasswordUsable(pw: string | undefined, env = process.env.NODE_ENV) {
+  return !!pw && (env !== "production" || pw.length >= 8);
 }
 
 export async function changePassword(pw: string) {

@@ -82,3 +82,13 @@ test("default content is intact", () => {
   for (const k of ["rateBuild", "rateRenovate", "rateInterior", "rateExtension"] as const) assert.ok(defaultSite[k] > 0, k);
 });
 
+
+test("bootstrap admin password: weak values are refused only in production", async () => {
+  const { bootstrapPasswordUsable } = await import("../src/auth/auth.js");
+  assert.equal(bootstrapPasswordUsable("1234", "development"), true, "dev may use a short password");
+  assert.equal(bootstrapPasswordUsable("1234", "production"), false);
+  assert.equal(bootstrapPasswordUsable("1234567", "production"), false);
+  assert.equal(bootstrapPasswordUsable("12345678", "production"), true);
+  assert.equal(bootstrapPasswordUsable(undefined, "development"), false);
+  assert.equal(bootstrapPasswordUsable("", "production"), false);
+});

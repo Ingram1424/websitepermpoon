@@ -79,3 +79,12 @@ cd frontend && npm run test:api    # ทดสอบทั้งระบบ: fr
 | backend | `backend/` | 3001 (ตั้ง `PORT`) | `GET /health` — รัน `prisma migrate deploy` ตอน start |
 
 ต้องขอ service ที่ 2 ใน `requests/phoemphoon.yaml` (`prod.extra_ports: [api]`) และตั้ง `BACKEND_URL` ของ frontend ให้ชี้ backend — ให้ admin ยืนยันวิธีต่อ container ทั้งสองก่อน
+
+### เช็กลิสต์ก่อนขึ้นระบบจริง
+
+- ต้องมี dev/prod service ที่ admin จัดให้ (`tw provision`) — ตอนทดสอบในเครื่องหลังบ้านใช้ไฟล์ `.data/db.json` และ `.uploads/` แทน PostgreSQL/S3 ซึ่งไม่ใช่ที่เก็บข้อมูลจริง
+- backend ต้องได้ env: `DATABASE_URL`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `SESSION_SECRET`, `ADMIN_PASSWORD`, `HOST=0.0.0.0`, `PORT=3001`
+- frontend ต้องได้ env: `BACKEND_URL` (ที่อยู่ backend ภายใน), `SITE_URL` (โดเมนจริง), `PORT=3000`
+- `ADMIN_PASSWORD` บนระบบจริงต้องยาวอย่างน้อย 8 ตัวอักษร ไม่งั้น backend ไม่ยอมรับ (กันรหัสง่ายจาก dev หลุดขึ้นไป) — ควรเปลี่ยนรหัสในหลังบ้านหลังเข้าครั้งแรก
+- ข้อมูลเริ่มต้น (ผลงาน รีวิว ข้อมูลติดต่อ) มาจาก `backend/seed/` — ตรวจเนื้อหาให้เป็นของจริงก่อนเปิดเว็บ
+
