@@ -1,4 +1,4 @@
-import { sniffImage } from "../common/image-type.js";
+import { sniffImage, webReady } from "../common/image-type.js";
 import { randomUUID } from "node:crypto";
 import { Body, Controller, Delete, Get, HttpCode, Patch, Post, Put, Query, UploadedFiles, UseGuards, UseInterceptors } from "@nestjs/common";
 import { FilesInterceptor } from "@nestjs/platform-express";
@@ -164,9 +164,10 @@ export class UploadController {
       const ext = TYPES[f.mimetype];
       if (!ext) fail("รองรับเฉพาะ JPG / PNG / WebP");
       if (f.size > MAX) fail("ไฟล์ใหญ่เกิน 6 MB");
-      if (sniffImage(f.buffer) !== ext) fail("ไฟล์ไม่ใช่รูปภาพที่ถูกต้อง"); // content must match the declared type
+      const real = sniffImage(f.buffer);
+      if (!real || real !== ext) fail("ไฟล์ไม่ใช่รูปภาพที่ถูกต้อง"); // content must match the declared type
       const key = `u-${randomUUID()}.${ext}`;
-      await putImage(key, f.buffer, f.mimetype);
+      await putImage(key, await webReady(f.buffer, real!), f.mimetype);
       keys.push(key);
     }
     return ok({ keys });

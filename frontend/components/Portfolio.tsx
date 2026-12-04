@@ -26,11 +26,9 @@ function parseDesc(desc: string) {
 
 const img = (k: string) => (k.startsWith("/") ? k : `/media/${k}`);
 
-/** true: show stand-in reference photos per category instead of the uploaded project photos (the uploaded photos stay in the data, nothing is deleted). Set to false to bring them back. */
-const REFERENCE_IMAGES = true;
-
 export default function Portfolio({ projects: all }: { projects: ProjectDTO[] }) {
-  const projects = useMemo(() => (REFERENCE_IMAGES ? all.map((p) => ({ ...p, images: categoryImage(p.category) ? [categoryImage(p.category)!] : [] })) : all), [all]);
+  // The photos the admin uploads are what the page shows; a project without photos falls back to its category's reference photo.
+  const projects = useMemo(() => all.map((p) => (p.images.length || !categoryImage(p.category) ? p : { ...p, images: [categoryImage(p.category)!] })), [all]);
   const [cat, setCat] = useState<string>("all");
   const [sel, setSel] = useState<ProjectDTO | null>(null);
   const [idx, setIdx] = useState(0);

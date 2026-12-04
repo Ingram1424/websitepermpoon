@@ -102,3 +102,17 @@ test("sniffImage: recognises real image bytes and rejects fakes", async () => {
   assert.equal(sniffImage(Buffer.from("GIF89a")), null);
   assert.equal(sniffImage(Buffer.alloc(0)), null);
 });
+
+test("webReady: big photos are shrunk to 1600px and metadata is dropped", async () => {
+  const sharp = (await import("sharp")).default;
+  const { webReady } = await import("../src/common/image-type.js");
+  const big = await sharp({ create: { width: 3200, height: 2000, channels: 3, background: { r: 10, g: 120, b: 200 } } }).jpeg().withMetadata({ exif: { IFD0: { Copyright: "secret-camera-info" } } }).toBuffer();
+  const out = await webReady(big, "jpg");
+  const m = await sharp(out).metadata();
+  assert.equal(Math.max(m.width!, m.height!), 1600);
+  assert.equal(m.exif, undefined, "no EXIF left");
+  assert.ok(out.length < big.length);
+  const small = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#fff" } }).png().toBuffer();
+  assert.equal((await sharp(await webReady(small, "png")).metadata()).width, 300, "small images are not enlarged");
+  await assert.rejects(() => webReady(Buffer.from([0xff, 0xd8, 0xff, 0, 0, 0]), "jpg"), /ไม่ใช่รูปภาพ|Corrupt|invalid/i);
+});

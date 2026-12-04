@@ -186,3 +186,25 @@ skip("password recovery: one-time e-mailed link (file outbox in dev), wrong/reus
   }
   assert.equal((await post("/api/admin/login", { password: PASSWORD })).status, 200, "original password restored");
 });
+
+skip("upload: a big photo is stored shrunk, shown by the site through the project, and removed with the project", async () => {
+  const sharp = (await import("sharp")).default;
+  const raw = await sharp({ create: { width: 3000, height: 1800, channels: 3, background: { r: 30, g: 90, b: 160 } } }).jpeg({ quality: 95 }).toBuffer();
+  assert.equal((await call("POST", "/api/admin/login", { password: PASSWORD })).status, 200);
+  const f = new FormData(); f.append("files", new Blob([new Uint8Array(raw)], { type: "image/jpeg" }), "big.jpg");
+  const up = await fetch(BASE + "/api/admin/upload", { method: "POST", headers: { cookie }, body: f });
+  assert.equal(up.status, 200);
+  const key = ((await up.json()) as { keys: string[] }).keys[0];
+  const title = "TEST-IMG-" + Date.now();
+  assert.equal((await call("POST", "/api/admin/projects", { title, category: "build", badge: "T", location: "-", desc: "", area: "-", duration: "-", status: null, images: [key] })).status, 200);
+  try {
+    const served = Buffer.from(await (await fetch(BASE + "/api/media/" + key)).arrayBuffer());
+    const m = await sharp(served).metadata();
+    assert.ok(Math.max(m.width!, m.height!) <= 1600, "stored at most 1600px");
+    assert.ok(((await call("GET", "/api/content", undefined, false)).json.projects as any[]).some((p) => p.title === title && p.images.includes(key)), "public content carries the uploaded image");
+  } finally {
+    const id = ((await call("GET", "/api/admin/projects")).json.items as any[]).find((p) => p.title === title).id;
+    await call("DELETE", `/api/admin/projects?id=${id}`);
+  }
+  assert.equal((await fetch(BASE + "/api/media/" + key)).status, 404, "file removed with the project");
+});
