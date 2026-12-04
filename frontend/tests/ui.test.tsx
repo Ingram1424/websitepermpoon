@@ -199,3 +199,25 @@ test("CallLink: tapping shows the number and only dials after confirming; cancel
   await act(async () => { ([...document.querySelectorAll("button")].find((b) => b.textContent === "ยกเลิก") as HTMLButtonElement).click(); });
   assert.equal(document.querySelector('[data-testid="call-number"]'), null);
 });
+
+test("admin SaveButton: green 'success' on the button after a good save, red 'failed' + reason on the same button after a bad one", async () => {
+  const { SaveButton, useSaveState } = await import("../components/admin/AdminApp");
+  let outcome: { success: boolean; error?: string } = { success: true };
+  function Harness() {
+    const [st, run] = useSaveState();
+    return <SaveButton type="button" label="บันทึกข้อมูล" st={st} onClick={() => run(async () => outcome)} />;
+  }
+  const h = await mount(<Harness />);
+  const btn = () => h.querySelector("button")!;
+  assert.equal(btn().textContent, "บันทึกข้อมูล");
+  assert.ok(!/emerald|red-600/.test(btn().className), "neutral before saving");
+  await click(btn());
+  assert.equal(btn().textContent, "บันทึกสำเร็จ ✓");
+  assert.match(btn().className, /bg-emerald-600/, "green on success");
+  assert.equal(h.querySelector('[role="alert"]'), null);
+  outcome = { success: false, error: "รหัสผ่านไม่ถูกต้อง" };
+  await click(btn());
+  assert.equal(btn().textContent, "บันทึกไม่สำเร็จ ✕");
+  assert.match(btn().className, /bg-red-600/, "red on failure");
+  assert.equal(h.querySelector('[role="alert"]')?.textContent, "รหัสผ่านไม่ถูกต้อง", "reason shown next to the same button");
+});

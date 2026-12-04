@@ -47,6 +47,33 @@ function useList<T>(url: string, say: Say) {
   return { items, reload: () => setTick((n) => n + 1) };
 }
 
+type SaveState = { phase: "idle" | "saving" | "ok" | "err"; msg: string };
+/** Result of the last save, shown on the save button itself: green on success, red on failure (message next to it), back to normal after a few seconds. */
+export function useSaveState() {
+  const [st, setSt] = useState<SaveState>({ phase: "idle", msg: "" });
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const run = async (fn: () => Promise<{ success: boolean; error?: string }>) => {
+    clearTimeout(timer.current); setSt({ phase: "saving", msg: "" });
+    let r: { success: boolean; error?: string };
+    try { r = await fn(); } catch { r = { success: false, error: "เชื่อมต่อระบบไม่ได้" }; }
+    setSt(r.success ? { phase: "ok", msg: "" } : { phase: "err", msg: r.error || "ไม่ทราบสาเหตุ" });
+    timer.current = setTimeout(() => setSt({ phase: "idle", msg: "" }), r.success ? 4000 : 10000);
+    return r.success;
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return [st, run] as const;
+}
+export function SaveButton({ label, st, type = "submit", onClick, disabled, className = "" }: { label: string; st: SaveState; type?: "submit" | "button"; onClick?: () => void; disabled?: boolean; className?: string }) {
+  const tone = st.phase === "ok" ? "bg-emerald-600 text-white hover:bg-emerald-700" : st.phase === "err" ? "bg-red-600 text-white hover:bg-red-700" : "btn-accent";
+  const text = st.phase === "saving" ? "กำลังบันทึก..." : st.phase === "ok" ? "บันทึกสำเร็จ ✓" : st.phase === "err" ? "บันทึกไม่สำเร็จ ✕" : label;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-3" aria-live="polite">
+      <button type={type} onClick={onClick} disabled={st.phase === "saving" || disabled} className={`btn ${tone} transition-colors disabled:opacity-60 ${className}`}>{text}</button>
+      {st.phase === "err" && <span role="alert" className="text-sm font-semibold text-red-700">{st.msg}</span>}
+    </span>
+  );
+}
+
 const btnSm = "btn !px-4 !py-2 text-sm";
 const btnDanger = "border border-red-300 px-4 py-2 text-sm font-bold text-red-700 transition hover:bg-red-50";
 const Field = ({ l, hint, children }: { l: string; hint?: string; children: React.ReactNode }) => (
@@ -279,6 +306,7 @@ const blank = { title: "", category: "renovation", badge: "รีโนเวท
 const TEMPLATE = "ก่อนทำ: \nสิ่งที่ดำเนินการ: \nหลังทำ: ";
 
 function Projects({ say }: { say: Say }) {
+  const [st, run] = useSaveState();
   const { items, reload: load } = useList<ProjectDTO>("/api/admin/projects", say); const [edit, setEdit] = useState<(typeof blank & { id?: string }) | null>(null); const [busy, setBusy] = useState(false);
   async function upload(files: FileList | null) {
     if (!files?.length || !edit) return; setBusy(true);
@@ -287,9 +315,14 @@ function Projects({ say }: { say: Say }) {
     r.success ? setEdit((e) => e && { ...e, images: [...e.images, ...r.keys] }) : say(false, r.error ?? "อัปโหลดไม่สำเร็จ"); // functional update: keep text typed while uploading
   }
   async function save() {
-    if (!edit) return; setBusy(true);
-    const { id, ...b } = edit; const r = await api("/api/admin/projects", id ? "PUT" : "POST", id ? { id, ...b, status: b.status || null } : { ...b, status: b.status || null }); setBusy(false);
-    if (r.success) { say(true, "บันทึกผลงานแล้ว"); setEdit(null); load(); } else say(false, r.error ?? "บันทึกไม่สำเร็จ");
+    if (!edit) return;
+    const { id, ...b } = edit;
+    const ok = await run(async () => {
+      const r = await api("/api/admin/projects", id ? "PUT" : "POST", id ? { id, ...b, status: b.status || null } : { ...b, status: b.status || null });
+      say(r.success, r.success ? "บันทึกผลงานแล้ว" : r.error ?? "บันทึกไม่สำเร็จ");
+      return r;
+    });
+    if (ok) setTimeout(() => { setEdit(null); load(); }, 1200); // leave the green "success" visible for a moment before closing the editor
   }
   if (edit) return (
     <div className="max-w-4xl space-y-6">
@@ -327,7 +360,7 @@ function Projects({ say }: { say: Say }) {
         </div>
       </Card>
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-line bg-white/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:px-5 lg:-mx-8 lg:px-8">
-        <button disabled={busy || !edit.title} onClick={save} className="btn btn-accent disabled:opacity-50">{busy ? "กำลังบันทึก..." : "บันทึกผลงาน"}</button>
+        <SaveButton type="button" label="บันทึกผลงาน" st={st} onClick={save} disabled={busy || !edit.title} />
         <button onClick={() => setEdit(null)} className="btn btn-ghost">ยกเลิก</button>
         {!edit.title && <span className="text-sm text-muted">กรอกชื่อโครงการก่อนบันทึก</span>}
       </div>
@@ -348,7 +381,7 @@ function Projects({ say }: { say: Say }) {
 }
 
 function Reviews({ say }: { say: Say }) {
-  const { items, reload: load } = useList<ReviewDTO>("/api/admin/reviews", say); const [n, setN] = useState({ name: "", role: "", rating: 5, comment: "" });
+  const { items, reload: load } = useList<ReviewDTO>("/api/admin/reviews", say); const [n, setN] = useState({ name: "", role: "", rating: 5, comment: "" }); const [st, run] = useSaveState();
   return (
     <div className="grid items-start gap-8 xl:grid-cols-[1fr_380px]">
       <div className="space-y-4">{items.map((r) => (
@@ -359,14 +392,14 @@ function Reviews({ say }: { say: Say }) {
           <p className="mt-3 leading-relaxed">{r.comment}</p>
           <div className="mt-4 flex gap-2"><button className={`${btnSm} ${r.approved ? "btn-ghost" : "btn-accent"}`} onClick={async () => { await api("/api/admin/reviews", "PATCH", { id: r.id, approved: !r.approved }); load(); }}>{r.approved ? "ซ่อนจากหน้าเว็บ" : "อนุมัติให้แสดง"}</button><button className={btnDanger} onClick={async () => { if (confirm("ลบรีวิวนี้?")) { await api(`/api/admin/reviews?id=${r.id}`, "DELETE"); load(); } }}>ลบ</button></div>
         </article>))}{!items.length && <p className="border border-dashed border-line bg-white p-10 text-center text-muted">ยังไม่มีรีวิว</p>}</div>
-      <form onSubmit={async (e) => { e.preventDefault(); const r = await api("/api/admin/reviews", "POST", n); if (r.success) { setN({ name: "", role: "", rating: 5, comment: "" }); load(); say(true, "เพิ่มรีวิวแล้ว"); } else say(false, r.error ?? "ไม่สำเร็จ"); }}>
+      <form onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await api("/api/admin/reviews", "POST", n); if (r.success) { setN({ name: "", role: "", rating: 5, comment: "" }); load(); say(true, "เพิ่มรีวิวแล้ว"); } else say(false, r.error ?? "ไม่สำเร็จ"); return r; }); }}>
         <Card title="เพิ่มรีวิวเอง" hint="ใช้เมื่อลูกค้าส่งรีวิวมาทางไลน์หรือโทรศัพท์" className="space-y-4">
           <div className="space-y-4">
             <Field l="ชื่อลูกค้า *"><input required className={inp} value={n.name} onChange={(e) => setN({ ...n, name: e.target.value })} /></Field>
             <Field l="โครงการ / สถานที่"><input className={inp} value={n.role} onChange={(e) => setN({ ...n, role: e.target.value })} /></Field>
             <Field l="คะแนน (เต็ม 5)"><StarPicker value={n.rating} onChange={(x) => setN({ ...n, rating: x })} /></Field>
             <Field l="ข้อความรีวิว *"><textarea required rows={4} className={inp} value={n.comment} onChange={(e) => setN({ ...n, comment: e.target.value })} /></Field>
-            <button className="btn btn-accent w-full">เพิ่มรีวิว</button>
+            <SaveButton label="เพิ่มรีวิว" st={st} className="w-full justify-center" />
           </div>
         </Card>
       </form>
@@ -377,17 +410,18 @@ function Reviews({ say }: { say: Say }) {
 function useSettings(say: Say) {
   const [d, setD] = useState<{ site: Site; hero: Hero; services: Service[]; content: PageContent } | null>(null);
   useEffect(() => { api<{ site: Site; hero: Hero; services: Service[]; content: PageContent }>("/api/admin/settings").then((r) => r.success ? setD(r) : say(false, r.error ?? "โหลดไม่สำเร็จ")); }, [say]);
-  const save = async (part: object) => { const r = await api("/api/admin/settings", "PUT", part); say(r.success, r.success ? "บันทึกแล้ว แสดงบนหน้าเว็บทันที" : r.error ?? "บันทึกไม่สำเร็จ"); };
+  const save = async (part: object) => { const r = await api("/api/admin/settings", "PUT", part); say(r.success, r.success ? "บันทึกแล้ว แสดงบนหน้าเว็บทันที" : r.error ?? "บันทึกไม่สำเร็จ"); return r; };
   return { d, setD, save };
 }
 
 function SiteForm({ say }: { say: Say }) {
   const { d, setD, save } = useSettings(say);
+  const [st, run] = useSaveState();
   if (!d) return <p className="text-muted">กำลังโหลด...</p>;
   const s = d.site; const set = (k: keyof Site, v: string) => setD({ ...d, site: { ...s, [k]: k.startsWith("rate") ? Number(v) : v } });
   const T = (k: keyof Site, l: string, hint?: string, num = false) => <Field l={l} hint={hint} key={k}><input type={num ? "number" : "text"} className={inp} value={String(s[k])} onChange={(e) => set(k, e.target.value)} /></Field>;
   return (
-    <form className="max-w-4xl space-y-6" onSubmit={(e) => { e.preventDefault(); save({ site: s }); }}>
+    <form className="max-w-4xl space-y-6" onSubmit={(e) => { e.preventDefault(); run(() => save({ site: s })); }}>
       <Card title="ข้อมูลบริษัท" hint="แสดงที่ส่วนหัว ส่วนติดต่อ และท้ายเว็บ">
         <div className="grid gap-5 md:grid-cols-2">{T("companyName", "ชื่อบริษัท")}{T("tagline", "สโลแกน")}{T("phone", "เบอร์โทรหลัก")}{T("phone2", "เบอร์สำรอง")}{T("lineId", "LINE ID", "ใส่ @ นำหน้า")}{T("email", "อีเมล")}{T("workDays", "เวลาทำการ")}{T("regNo", "เลขทะเบียนนิติบุคคล", "แสดงในส่วนความน่าเชื่อถือ ถ้าเว้นว่างจะไม่แสดง")}{T("license", "เลขใบอนุญาต / ใบประกอบวิชาชีพ", "เช่น วิศวกรควบคุม — เว้นว่างจะไม่แสดง")}</div>
         <div className="mt-5">{T("address", "ที่ตั้งสำนักงาน")}</div>
@@ -395,13 +429,14 @@ function SiteForm({ say }: { say: Say }) {
       <Card title="เรทราคาต่อตารางเมตร" hint="ใช้คำนวณในเครื่องมือประเมินราคาบนหน้าเว็บ หน่วยเป็นบาท">
         <div className="grid gap-5 md:grid-cols-4">{T("rateBuild", "สร้างบ้านใหม่", undefined, true)}{T("rateRenovate", "รีโนเวท", undefined, true)}{T("rateInterior", "ตกแต่งภายใน", undefined, true)}{T("rateExtension", "ต่อเติม", undefined, true)}</div>
       </Card>
-      <button className="btn btn-accent">บันทึกข้อมูล</button>
+      <SaveButton label="บันทึกข้อมูล" st={st} />
     </form>
   );
 }
 
 function HeroForm({ say }: { say: Say }) {
   const { d, setD, save } = useSettings(say);
+  const [stHero, runHero] = useSaveState(); const [stSv, runSv] = useSaveState();
   if (!d) return <p className="text-muted">กำลังโหลด...</p>;
   const h = d.hero; const sv = d.services;
   const setLine = (i: number, v: string) => { const l = [...h.lines] as Hero["lines"]; l[i] = v; setD({ ...d, hero: { ...h, lines: l } }); };
@@ -409,7 +444,7 @@ function HeroForm({ say }: { say: Say }) {
   const setSv = (i: number, p: Partial<Service>) => setD({ ...d, services: sv.map((x, j) => j === i ? { ...x, ...p } : x) });
   return (
     <div className="max-w-4xl space-y-10">
-      <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); save({ hero: h }); }}>
+      <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); runHero(() => save({ hero: h })); }}>
         <Card title="พาดหัวหน้าแรก" hint="ข้อความใหญ่ที่ลูกค้าเห็นเป็นอย่างแรก">
           <div className="space-y-5">
             <Field l="ข้อความเล็กด้านบน"><input className={inp} value={h.eyebrow} onChange={(e) => setD({ ...d, hero: { ...h, eyebrow: e.target.value } })} /></Field>
@@ -425,9 +460,9 @@ function HeroForm({ say }: { say: Say }) {
               <Field l="คำอธิบาย"><input className={inp} value={s.caption} onChange={(e) => setStat(i, "caption", e.target.value)} /></Field>
             </div>))}</div>
         </Card>
-        <button className="btn btn-accent">บันทึกหน้าแรก</button>
+        <SaveButton label="บันทึกหน้าแรก" st={stHero} />
       </form>
-      <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); save({ services: sv.map((x) => ({ ...x, points: x.points.filter((t) => t.trim()) })) }); }}>
+      <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); runSv(() => save({ services: sv.map((x) => ({ ...x, points: x.points.filter((t) => t.trim()) })) })); }}>
         <Card title="รายการบริการ" hint="แสดงเป็นตารางขอบเขตงานบนหน้าเว็บ จุดเด่นพิมพ์บรรทัดละข้อ">
           <div className="space-y-4">{sv.map((s, i) => (
             <div key={i} className="space-y-3 border border-line p-4">
@@ -438,7 +473,7 @@ function HeroForm({ say }: { say: Say }) {
               <div className="flex gap-2"><button type="button" disabled={!i} onClick={() => { const a = [...sv]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; setD({ ...d, services: a }); }} className={`${btnSm} btn-ghost disabled:opacity-30`}>เลื่อนขึ้น</button><button type="button" className={btnDanger} onClick={() => setD({ ...d, services: sv.filter((_, j) => j !== i) })}>ลบบริการนี้</button></div>
             </div>))}</div>
         </Card>
-        <div className="flex gap-3"><button type="button" className="btn btn-ghost" onClick={() => setD({ ...d, services: [...sv, { title: "บริการใหม่", desc: "", points: [] }] })}>เพิ่มบริการ</button><button className="btn btn-accent">บันทึกบริการ</button></div>
+        <div className="flex gap-3"><button type="button" className="btn btn-ghost" onClick={() => setD({ ...d, services: [...sv, { title: "บริการใหม่", desc: "", points: [] }] })}>เพิ่มบริการ</button><SaveButton label="บันทึกบริการ" st={stSv} /></div>
       </form>
     </div>
   );
@@ -467,6 +502,7 @@ function Rows<T>({ items, onChange, blank, addLabel, min = 0, children }: { item
 function ContentForm({ say }: { say: Say }) {
   const { d, setD, save } = useSettings(say);
   const [ll, setLl] = useState<{ lat: string; lng: string } | null>(null);
+  const [st, run] = useSaveState();
   if (!d) return <p className="text-muted">กำลังโหลด...</p>;
   const c = d.content; const set = (p: Partial<PageContent>) => setD({ ...d, content: { ...c, ...p } });
   const map = ll ?? { lat: String(c.officeMap.lat), lng: String(c.officeMap.lng) };
@@ -475,13 +511,13 @@ function ContentForm({ say }: { say: Say }) {
     e.preventDefault();
     const trim = (xs: string[]) => xs.map((x) => x.trim()).filter(Boolean);
     const lat = Number(map.lat), lng = Number(map.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return say(false, "พิกัดแผนที่ต้องเป็นตัวเลข");
-    save({ content: {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return void run(async () => ({ success: false, error: "พิกัดแผนที่ต้องเป็นตัวเลข" }));
+    run(() => save({ content: {
       ...c,
       about: { ...c.about, body: trim(c.about.body) },
       areas: c.areas.map((a) => ({ ...a, places: trim(a.places) })),
       heroBullets: trim(c.heroBullets), topBar: trim(c.topBar), officeMap: { lat, lng },
-    } });
+    } }));
   };
   return (
     <form className="max-w-4xl space-y-6" onSubmit={submit}>
@@ -544,20 +580,20 @@ function ContentForm({ say }: { say: Say }) {
           <Field l="ลองจิจูด (Lng)"><input className={inp} inputMode="decimal" value={map.lng} onChange={(e) => setLl({ ...map, lng: e.target.value })} /></Field>
         </div>
       </Card>
-      <button className="btn btn-accent">บันทึกเนื้อหา</button>
+      <SaveButton label="บันทึกเนื้อหา" st={st} />
     </form>
   );
 }
 
 function Security({ say }: { say: Say }) {
-  const [c, setC] = useState(""); const [n, setN] = useState("");
+  const [c, setC] = useState(""); const [n, setN] = useState(""); const [st, run] = useSaveState();
   return (
-    <form className="max-w-md" onSubmit={async (e) => { e.preventDefault(); const r = await api("/api/admin/password", "POST", { current: c, next: n }); say(r.success, r.success ? "เปลี่ยนรหัสผ่านแล้ว" : r.error ?? "ไม่สำเร็จ"); if (r.success) { setC(""); setN(""); } }}>
+    <form className="max-w-md" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await api("/api/admin/password", "POST", { current: c, next: n }); say(r.success, r.success ? "เปลี่ยนรหัสผ่านแล้ว" : r.error ?? "ไม่สำเร็จ"); if (r.success) { setC(""); setN(""); } return r; }); }}>
       <Card title="เปลี่ยนรหัสผ่านแอดมิน" hint="ควรใช้รหัสที่เดายาก และไม่บอกคนนอกทีม">
         <div className="space-y-5">
           <Field l="รหัสผ่านปัจจุบัน"><input type="password" required className={inp} value={c} onChange={(e) => setC(e.target.value)} autoComplete="current-password" /></Field>
-          <Field l="รหัสผ่านใหม่" hint="อย่างน้อย 8 ตัวอักษร"><input type="password" required minLength={8} className={inp} value={n} onChange={(e) => setN(e.target.value)} autoComplete="new-password" /></Field>
-          <button className="btn btn-accent">เปลี่ยนรหัสผ่าน</button>
+          <Field l="รหัสผ่านใหม่" hint="อย่างน้อย 12 ตัวอักษร"><input type="password" required minLength={12} className={inp} value={n} onChange={(e) => setN(e.target.value)} autoComplete="new-password" /></Field>
+          <SaveButton label="เปลี่ยนรหัสผ่าน" st={st} />
         </div>
       </Card>
     </form>
