@@ -1,3 +1,6 @@
+import type { CSSProperties } from "react";
+import type { Focus } from "./content";
+
 // Photos are matched to topics by the topic's TITLE (read from the data), so reordering or renaming
 // services in the admin keeps each photo on the right card. File names follow the supplied sheet.
 const SERVICE_PHOTOS: { keys: string[]; file: string }[] = [
@@ -32,3 +35,9 @@ export const cardThumb = (src: string) => (CARD_THUMBS.has(src) ? src.replace("/
 
 /** Photo of a service: the one the admin uploaded, else the built-in photo that matches its title. */
 export const photoOfService = (s: { title: string; image?: string }, index: number) => (s.image ? `/media/${s.image}` : serviceImage(s.title, index));
+
+/** CSS that frames a photo the way the admin set it (object-position + zoom around that point). Needs an overflow-hidden parent. */
+export const focusStyle = (f?: Focus | null): CSSProperties => {
+  if (!f || (f.x === 50 && f.y === 50 && f.zoom === 1)) return {};
+  return { objectPosition: `${f.x}% ${f.y}%`, transformOrigin: `${f.x}% ${f.y}%`, transform: f.zoom > 1 ? `scale(${f.zoom})` : undefined };
+};

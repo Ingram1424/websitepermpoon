@@ -154,7 +154,7 @@ skip("logout ends the session", async () => {
 
 skip("password recovery: one-time e-mailed link (file outbox in dev), wrong/reused tokens refused, restores the password afterwards", async (t) => {
   const { readdirSync, readFileSync, rmSync } = await import("node:fs");
-  const dir = ".data/outbox";
+  const dir = (process.env.DATA_DIR || ".data") + "/outbox";
   const files = () => { try { return readdirSync(dir).sort(); } catch { return [] as string[]; } };
   const ip = `10.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 254) + 1}`;
   const post = (url: string, body: unknown) => fetch(BASE + url, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify(body) });
@@ -256,4 +256,29 @@ skip("services: admin can add a service with its own photo, replace/remove it (f
   }
   if (k2) assert.equal((await fetch(BASE + "/api/media/" + k2)).status, 404, "removed service's photo deleted");
   assert.deepEqual((await call("GET", "/api/content", undefined, false)).json.services, orig, "restored");
+});
+
+skip("photo framing (focus + zoom) is saved for services and projects, and out-of-range values are refused", async () => {
+  assert.equal((await call("POST", "/api/admin/login", { password: PASSWORD })).status, 200);
+  const orig = (await call("GET", "/api/admin/settings")).json.services as any[];
+  const title = "TEST-FRAME-" + Date.now();
+  const body = { title, category: "build", badge: "T", location: "-", desc: "", area: "-", duration: "-", status: null, images: [] as string[] };
+  assert.equal((await call("POST", "/api/admin/projects", { ...body, cover: { x: 12, y: 34, zoom: 9 } })).status, 400, "zoom above 3");
+  assert.equal((await call("POST", "/api/admin/projects", { ...body, cover: { x: -5, y: 34, zoom: 1 } })).status, 400, "x below 0");
+  assert.equal((await call("POST", "/api/admin/projects", body)).status, 200, "cover optional: defaults to no adjustment");
+  async function await_items() { return (await call("GET", "/api/admin/projects")).json.items as any[]; }
+  const created = (await await_items()).find((p: any) => p.title === title);
+  assert.deepEqual(created.cover, { x: 50, y: 50, zoom: 1 });
+  try {
+    assert.equal((await call("PUT", "/api/admin/projects", { ...body, id: created.id, cover: { x: 12, y: 34, zoom: 2 } })).status, 200);
+    assert.deepEqual((await (await_items())).find((p: any) => p.id === created.id).cover, { x: 12, y: 34, zoom: 2 });
+    assert.deepEqual(((await call("GET", "/api/content", undefined, false)).json.projects as any[]).find((p) => p.id === created.id).cover, { x: 12, y: 34, zoom: 2 }, "public content carries it");
+    const svc = orig.map((s, i) => (i === 0 ? { ...s, focus: { x: 80, y: 15, zoom: 1.4 } } : s));
+    assert.equal((await call("PUT", "/api/admin/settings", { services: svc })).status, 200);
+    assert.deepEqual(((await call("GET", "/api/content", undefined, false)).json.services as any[])[0].focus, { x: 80, y: 15, zoom: 1.4 });
+    assert.equal((await call("PUT", "/api/admin/settings", { services: orig.map((s, i) => (i === 0 ? { ...s, focus: { x: 150, y: 0, zoom: 1 } } : s)) })).status, 400, "x above 100");
+  } finally {
+    await call("DELETE", `/api/admin/projects?id=${created.id}`);
+    await call("PUT", "/api/admin/settings", { services: orig });
+  }
 });

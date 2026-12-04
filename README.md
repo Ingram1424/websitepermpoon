@@ -67,6 +67,18 @@ cd frontend && npm test            # UI + ข้อมูลหน้าเว�
 cd frontend && npm run test:api    # ทดสอบทั้งระบบ: frontend → proxy → backend (ต้องรันทั้งสองตัว)
 ```
 
+### ทดสอบโดยไม่แตะข้อมูลที่กำลังใช้งาน
+
+เทสต์ `test:api` เพิ่ม/แก้/ลบข้อมูลจริง ห้ามรันกับ dev server ที่มีคนกำลังแก้ข้อมูลอยู่ — ให้รันชุดแยกที่ใช้โฟลเดอร์ข้อมูลของตัวเอง (`DATA_DIR`) และพอร์ตคนละชุด:
+
+```bash
+T=$(mktemp -d); PW="Test-$(openssl rand -hex 8)"
+(cd backend  && DATA_DIR=$T PORT=30421 SESSION_SECRET=t$RANDOM ADMIN_PASSWORD=$PW RECOVERY_EMAIL=test@example.com PUBLIC_URL=http://127.0.0.1:30411 npm run dev) &
+(cd frontend && BACKEND_URL=http://127.0.0.1:30421 npx next start -p 30411 -H 127.0.0.1) &     # ต้อง npm run build ก่อน
+(cd backend  && DATA_DIR=$T BASE_URL=http://127.0.0.1:30421 ADMIN_PASSWORD=$PW npm run test:api)
+(cd frontend && BASE_URL=http://127.0.0.1:30411 ADMIN_PASSWORD=$PW npm run test:api)
+```
+
 ## Deploy
 
 ผ่าน admin เท่านั้น: `tw-admin deploy phoemphoon --ref <commit>` (ดู `/opt/projects/0-tw-migrate/RULES.md`)

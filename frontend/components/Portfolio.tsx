@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { categories } from "@/lib/content";
 import type { ProjectDTO } from "@/lib/data";
 import { Reveal } from "./Motion";
-import { cardThumb, categoryImage } from "@/lib/photos";
+import { cardThumb, categoryImage, focusStyle } from "@/lib/photos";
 import { prefillInquiry } from "@/lib/contact";
 
 const CAT_SERVICE: Record<string, string> = { build: "สร้างบ้านใหม่", renovation: "รีโนเวทบ้าน/คอนโด", interior: "ตกแต่งภายใน บิวท์อิน", extension: "งานต่อเติมครัว/โรงรถ" };
@@ -60,7 +60,7 @@ export default function Portfolio({ projects: all }: { projects: ProjectDTO[] })
           <div key={p.id} className={big ? "xl:col-span-2 xl:row-span-2" : ""}>
             <button onClick={() => open(p)} className="group sheet flex h-full w-full flex-col overflow-hidden text-left transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_28px_50px_-28px_rgba(8,26,53,.55)]">
               <div className={`relative overflow-hidden bg-panel2 ${big ? "aspect-[4/3] xl:aspect-auto xl:min-h-[420px] xl:flex-1" : "aspect-[4/3]"}`}>
-                {(p.images[0] || categoryImage(p.category)) && <img src={cardThumb(p.images[0] ? img(p.images[0]) : categoryImage(p.category)!)} alt={p.title} loading={i < 3 ? "eager" : "lazy"} fetchPriority={i < 3 ? "high" : "auto"} decoding="async" className="absolute inset-0 h-full w-full object-cover transition duration-700 ease-out group-hover:scale-110" />}
+                {(p.images[0] || categoryImage(p.category)) && <img src={cardThumb(p.images[0] ? img(p.images[0]) : categoryImage(p.category)!)} alt={p.title} loading={i < 3 ? "eager" : "lazy"} fetchPriority={i < 3 ? "high" : "auto"} decoding="async" style={focusStyle(p.cover)} className="absolute inset-0 h-full w-full object-cover transition duration-700 ease-out group-hover:scale-110" />}
                 <div className="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/10 to-transparent opacity-70 transition group-hover:opacity-100" />
                 <span className="tag tag-soft absolute right-3 top-3">{p.badge}</span>
                 <p className="absolute inset-x-4 bottom-4 translate-y-3 text-sm text-white/90 opacity-0 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100"><span className="line-clamp-2">{parseDesc(p.desc).blocks.find((b) => b.key === "หลังทำ")?.text ?? p.desc}</span></p>

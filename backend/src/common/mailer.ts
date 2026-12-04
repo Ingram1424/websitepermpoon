@@ -8,7 +8,7 @@ export type Mail = { to: string; subject: string; text: string };
 /** smtp when SMTP_HOST is set; otherwise a file outbox (.data/outbox) outside production so the flow can be tested with nothing leaving the machine; "off" in production without SMTP. */
 export const mailMode = (): "smtp" | "file" | "off" => (process.env.SMTP_HOST ? "smtp" : process.env.NODE_ENV === "production" ? "off" : "file");
 
-export const OUTBOX_DIR = path.join(process.cwd(), ".data", "outbox");
+export const OUTBOX_DIR = path.join(process.env.DATA_DIR || path.join(process.cwd(), ".data"), "outbox");
 
 /** Returns whether the message was handed to the mail system. Never throws (a mail problem must not break the request). */
 export async function sendMail(m: Mail): Promise<boolean> {

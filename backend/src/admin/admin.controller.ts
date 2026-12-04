@@ -17,6 +17,7 @@ const parse = <T extends z.ZodType>(schema: T, body: unknown, msg = "ข้อ�
 const needId = (id?: string) => id || fail("invalid");
 
 // ---------- projects ----------
+const focus = z.object({ x: z.coerce.number().min(0).max(100), y: z.coerce.number().min(0).max(100), zoom: z.coerce.number().min(1).max(3) });
 const project = z.object({
   title: z.string().trim().min(1).max(200),
   category: z.enum(["build", "renovation", "interior", "extension"]),
@@ -27,6 +28,7 @@ const project = z.object({
   duration: z.string().trim().max(60).default("-"),
   status: z.string().trim().max(120).nullable().optional(),
   images: z.array(z.string().regex(/^[\w.-]+$/)).max(12),
+  cover: focus.default({ x: 50, y: 50, zoom: 1 }),
 });
 
 @Controller("api/admin/projects")
@@ -141,6 +143,7 @@ const content = z.object({
 const services = z.array(z.object({
   title: z.string().trim().min(1).max(160), desc: z.string().max(600), points: z.array(z.string().max(160)).max(6),
   image: z.string().regex(/^u-[0-9a-f-]{36}\.(jpg|png|webp)$/).optional().or(z.literal("")), // only keys our own upload endpoint issued
+  focus: focus.optional(),
 })).min(1).max(12);
 
 @Controller("api/admin/settings")
@@ -158,7 +161,7 @@ export class SettingsController {
     if (b!.services) {
       const next = parse(services, b!.services, "บริการไม่ถูกต้อง");
       const old = await getServices();
-      await setSetting("services", next.map((x) => (x.image ? x : { title: x.title, desc: x.desc, points: x.points })));
+      await setSetting("services", next.map((x) => ({ title: x.title, desc: x.desc, points: x.points, ...(x.image ? { image: x.image } : {}), ...(x.focus ? { focus: x.focus } : {}) })));
       const keep = new Set(next.map((x) => x.image).filter(Boolean));
       for (const x of old) if (x.image && !keep.has(x.image)) await deleteImage(x.image); // photo replaced or service removed: drop the file
     }

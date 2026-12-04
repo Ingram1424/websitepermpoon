@@ -1,8 +1,8 @@
 import { BACKEND_URL } from "./backend";
-import type { Hero, PageContent, Service, Site } from "./content";
+import type { Focus, Hero, PageContent, Service, Site } from "./content";
 
 // The API contract with the backend (mirrors backend/src/content/data.ts).
-export type ProjectDTO = { id: string; title: string; category: string; badge: string; location: string; desc: string; area: string; duration: string; status: string | null; images: string[] };
+export type ProjectDTO = { id: string; title: string; category: string; badge: string; location: string; desc: string; area: string; duration: string; status: string | null; images: string[]; cover?: Focus };
 export type ReviewDTO = { id: string; name: string; role: string; rating: number; comment: string; approved: boolean };
 export type Content = { site: Site; hero: Hero; services: Service[]; content: PageContent; projects: ProjectDTO[]; reviews: ReviewDTO[]; preview: boolean };
 

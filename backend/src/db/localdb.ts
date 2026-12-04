@@ -9,12 +9,14 @@ type Row = Record<string, unknown>;
 type Tables = { setting: Row[]; project: Row[]; review: Row[]; inquiry: Row[] };
 type Name = keyof Tables;
 
-const FILE = path.join(process.cwd(), ".data", "db.json");
+/** DATA_DIR (optional) moves the local dev store, uploads and outbox elsewhere, e.g. so automated tests never touch the data being edited by hand. */
+export const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), ".data");
+const FILE = path.join(DATA_DIR, "db.json");
 const SEED = path.join(process.cwd(), "seed");
 
 const DEFAULTS: Record<Name, () => Row> = {
   setting: () => ({}),
-  project: () => ({ id: randomUUID(), location: "-", desc: "", area: "-", duration: "-", status: null, images: [], sortOrder: 0, createdAt: new Date().toISOString() }),
+  project: () => ({ id: randomUUID(), location: "-", desc: "", area: "-", duration: "-", status: null, images: [], cover: { x: 50, y: 50, zoom: 1 }, sortOrder: 0, createdAt: new Date().toISOString() }),
   review: () => ({ id: randomUUID(), role: "", approved: false, createdAt: new Date().toISOString() }),
   inquiry: () => ({ id: randomUUID(), lineId: null, details: null, status: "new", createdAt: new Date().toISOString() }),
 };

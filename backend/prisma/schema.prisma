@@ -23,6 +23,7 @@ model Project {
   duration  String   @default("-")
   status    String?
   images    String[] // storage keys, served at /media/<key>
+  cover     Json     @default("{\"x\":50,\"y\":50,\"zoom\":1}") // how the cover photo is framed on the site: focus point (x, y in %) and zoom
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
 }

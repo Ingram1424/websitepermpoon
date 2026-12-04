@@ -16,7 +16,7 @@ const s3 = process.env.S3_ENDPOINT && bucket
     })
   : null;
 
-const UPLOAD_DIR = path.join(process.cwd(), ".uploads"); // dev fallback only (no S3 configured)
+const UPLOAD_DIR = process.env.DATA_DIR ? path.join(process.env.DATA_DIR, "uploads") : path.join(process.cwd(), ".uploads"); // dev fallback only (no S3 configured)
 const SEED_DIR = path.join(process.cwd(), "seed", "images");
 
 export const storageMode = s3 ? "s3" : "local";

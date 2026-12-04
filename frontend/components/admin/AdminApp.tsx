@@ -1,8 +1,8 @@
 "use client";
 import { StarPicker, Stars } from "@/components/Stars";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Hero, PageContent, Service, Site } from "@/lib/content";
-import { photoOfService } from "@/lib/photos";
+import { NO_FOCUS, type Focus, type Hero, type PageContent, type Service, type Site } from "@/lib/content";
+import { focusStyle, photoOfService } from "@/lib/photos";
 import type { ProjectDTO, ReviewDTO } from "@/lib/data";
 
 type Inquiry = { id: string; name: string; phone: string; lineId: string | null; service: string; location: string; details: string | null; status: string; createdAt: string };
@@ -73,6 +73,43 @@ export function SaveButton({ label, st, type = "submit", onClick, disabled, clas
       <button type={type} onClick={onClick} disabled={st.phase === "saving" || disabled} className={`btn ${tone} transition-colors disabled:opacity-60 ${className}`}>{text}</button>
       {st.phase === "err" && <span role="alert" className="text-sm font-semibold text-red-700">{st.msg}</span>}
     </span>
+  );
+}
+
+/**
+ * Frames a photo the way it will look on the site: drag (or tap) on the preview to choose which part to show,
+ * use the sliders for fine control and zoom. `aspect` is the shape of the frame on the page.
+ */
+export function ImageAdjuster({ src, alt, value, onChange, aspect = "4 / 3" }: { src: string; alt: string; value: Focus; onChange: (f: Focus) => void; aspect?: string }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+  const pick = (e: React.PointerEvent) => {
+    const r = frame.current?.getBoundingClientRect(); if (!r || !r.width || !r.height) return;
+    onChange({ ...value, x: Math.round(clamp(((e.clientX - r.left) / r.width) * 100, 0, 100)), y: Math.round(clamp(((e.clientY - r.top) / r.height) * 100, 0, 100)) });
+  };
+  const changed = value.x !== 50 || value.y !== 50 || value.zoom !== 1;
+  return (
+    <div>
+      <div ref={frame} style={{ aspectRatio: aspect }} className="relative cursor-crosshair touch-none select-none overflow-hidden border border-line bg-panel2"
+        onPointerDown={(e) => { dragging.current = true; e.currentTarget.setPointerCapture(e.pointerId); pick(e); }}
+        onPointerMove={(e) => { if (dragging.current) pick(e); }}
+        onPointerUp={() => { dragging.current = false; }} onPointerCancel={() => { dragging.current = false; }}>
+        <img src={src} alt={alt} draggable={false} className="h-full w-full object-cover" style={focusStyle(value)} />
+        <span aria-hidden className="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-accent/40 shadow" style={{ left: `${value.x}%`, top: `${value.y}%` }} />
+      </div>
+      <p className="mt-2 text-xs text-muted">ลากหรือแตะบนรูปเพื่อเลือกส่วนที่อยากให้เห็น (กรอบนี้คือสัดส่วนเดียวกับที่แสดงบนเว็บ)</p>
+      <div className="mt-3 space-y-2">
+        {([["ซูม", "zoom", 1, 3, 0.05], ["ซ้าย–ขวา", "x", 0, 100, 1], ["บน–ล่าง", "y", 0, 100, 1]] as const).map(([label, k, min, max, step]) => (
+          <label key={k} className="flex items-center gap-3 text-xs font-bold">
+            <span className="w-16 shrink-0">{label}</span>
+            <input type="range" min={min} max={max} step={step} value={value[k]} onChange={(e) => onChange({ ...value, [k]: Number(e.target.value) })} className="flex-1 accent-[var(--accent)]" aria-label={label} />
+            <span className="w-10 text-right font-mono font-normal text-muted">{k === "zoom" ? `${value.zoom.toFixed(2)}×` : `${value[k]}%`}</span>
+          </label>
+        ))}
+      </div>
+      <button type="button" disabled={!changed} onClick={() => onChange({ ...NO_FOCUS })} className={`${btnSm} btn-ghost mt-3 disabled:opacity-30`}>รีเซ็ตการปรับรูป</button>
+    </div>
   );
 }
 
@@ -305,7 +342,7 @@ function Inquiries({ say }: { say: Say }) {
 }
 
 const CATS = [["build", "สร้างบ้าน"], ["renovation", "รีโนเวท"], ["interior", "ตกแต่งภายใน"], ["extension", "งานต่อเติม"]];
-const blank = { title: "", category: "renovation", badge: "รีโนเวท", location: "-", desc: "", area: "-", duration: "-", status: "", images: [] as string[] };
+const blank = { title: "", category: "renovation", badge: "รีโนเวท", location: "-", desc: "", area: "-", duration: "-", status: "", images: [] as string[], cover: { ...NO_FOCUS } as Focus };
 const TEMPLATE = "ก่อนทำ: \nสิ่งที่ดำเนินการ: \nหลังทำ: ";
 
 function Projects({ say }: { say: Say }) {
@@ -362,6 +399,11 @@ function Projects({ say }: { say: Say }) {
           </label>
         </div>
       </Card>
+      {edit.images[0] && (
+        <Card title="ปรับกรอบรูปปก" hint="เลือกส่วนของรูปที่อยากให้เห็นในการ์ดผลงาน (ตัวอย่างนี้ตรงกับการ์ดบนหน้าเว็บ)">
+          <div className="max-w-sm"><ImageAdjuster src={`/media/${edit.images[0]}`} alt="รูปปกผลงาน" value={edit.cover ?? NO_FOCUS} onChange={(cover) => setEdit({ ...edit, cover })} aspect="4 / 3" /></div>
+        </Card>
+      )}
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-line bg-white/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:px-5 lg:-mx-8 lg:px-8">
         <SaveButton type="button" label="บันทึกผลงาน" st={st} onClick={save} disabled={busy || !edit.title} />
         <button onClick={() => setEdit(null)} className="btn btn-ghost">ยกเลิก</button>
@@ -376,7 +418,7 @@ function Projects({ say }: { say: Say }) {
         <article key={p.id} className="flex flex-col border border-line bg-white">
           <div className="relative">{p.images[0] ? <img src={`/media/${p.images[0]}`} alt="" className="aspect-[4/3] w-full object-cover" /> : <div className="aspect-[4/3] bg-panel2" />}<span className="tag absolute left-3 top-3">{p.badge}</span></div>
           <div className="flex flex-1 flex-col p-5"><h3 className="flex-1 font-bold leading-snug">{p.title}</h3><p className="mt-1 font-mono text-xs text-muted">{p.images.length} ภาพ{p.location !== "-" ? ` / ${p.location}` : ""}</p>
-            <div className="mt-4 flex gap-2"><button className={`${btnSm} btn-accent`} onClick={() => setEdit({ ...p, status: p.status ?? "" })}>แก้ไข</button><button className={btnDanger} onClick={async () => { if (confirm(`ลบ "${p.title}"?`)) { const r = await api(`/api/admin/projects?id=${p.id}`, "DELETE"); r.success ? load() : say(false, r.error ?? "ลบไม่สำเร็จ"); } }}>ลบ</button></div></div>
+            <div className="mt-4 flex gap-2"><button className={`${btnSm} btn-accent`} onClick={() => setEdit({ ...p, status: p.status ?? "", cover: p.cover ?? { ...NO_FOCUS } })}>แก้ไข</button><button className={btnDanger} onClick={async () => { if (confirm(`ลบ "${p.title}"?`)) { const r = await api(`/api/admin/projects?id=${p.id}`, "DELETE"); r.success ? load() : say(false, r.error ?? "ลบไม่สำเร็จ"); } }}>ลบ</button></div></div>
         </article>))}</div>
       {!items.length && <p className="border border-dashed border-line bg-white p-10 text-center text-muted">ยังไม่มีผลงาน กดปุ่ม &quot;เพิ่มผลงานใหม่&quot; เพื่อเริ่ม</p>}
     </div>
@@ -587,7 +629,7 @@ function ServicesForm({ say }: { say: Say }) {
     if (!files?.length) return; setBusy(i);
     const fd = new FormData(); fd.append("files", files[0]);
     const r = await api<{ keys: string[] }>("/api/admin/upload", "POST", fd); setBusy(-1);
-    r.success ? put(i, { image: r.keys[0] }) : say(false, r.error ?? "อัปโหลดรูปไม่สำเร็จ");
+    r.success ? put(i, { image: r.keys[0], focus: { ...NO_FOCUS } }) : say(false, r.error ?? "อัปโหลดรูปไม่สำเร็จ");
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -600,8 +642,8 @@ function ServicesForm({ say }: { say: Say }) {
         <Card key={i} title={`บริการที่ ${i + 1}${s.title ? ` — ${s.title}` : ""}`}>
           <div className="grid gap-6 md:grid-cols-[240px_1fr]">
             <div>
-              <div className="relative aspect-[4/3] overflow-hidden border border-line bg-panel2">
-                <img src={photoOfService(s, i)} alt={s.title ? `รูปบริการ ${s.title}` : "รูปบริการ"} className="h-full w-full object-cover" />
+              <div className="relative">
+                <ImageAdjuster src={photoOfService(s, i)} alt={s.title ? `รูปบริการ ${s.title}` : "รูปบริการ"} value={s.focus ?? NO_FOCUS} onChange={(focus) => put(i, { focus })} aspect="4 / 5" />
                 {busy === i && <div className="absolute inset-0 grid place-items-center bg-white/70 text-sm font-bold">กำลังอัปโหลด...</div>}
               </div>
               <p className="mt-2 text-xs text-muted">{s.image ? "รูปที่คุณอัปโหลด" : "รูปเริ่มต้นของระบบ (ยังไม่ได้อัปโหลดรูปเอง)"}</p>
@@ -610,7 +652,7 @@ function ServicesForm({ say }: { say: Say }) {
                   {s.image ? "เปลี่ยนรูป" : "อัปโหลดรูป"}
                   <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy === i} onChange={(e) => { upload(i, e.target.files); e.target.value = ""; }} />
                 </label>
-                {s.image && <button type="button" className={btnDanger} onClick={() => put(i, { image: "" })}>ใช้รูปเริ่มต้น</button>}
+                {s.image && <button type="button" className={btnDanger} onClick={() => put(i, { image: "", focus: { ...NO_FOCUS } })}>ใช้รูปเริ่มต้น</button>}
               </div>
               <p className="mt-2 text-xs text-muted">JPG / PNG / WebP ไม่เกิน 6 MB ระบบย่อรูปให้อัตโนมัติ</p>
             </div>
