@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { categoryImage, serviceImage, stepImage } from "../lib/photos";
 import { areas, estimator, officeMap, steps } from "../lib/content";
+import { isAiBot, isScannerPath } from "../lib/bots";
 import { defaultServices, defaultSite } from "./fixtures";
 
 const publicFile = (url: string) => path.join(process.cwd(), "public", url);
@@ -52,4 +53,15 @@ test("manifest: installable standalone app with square icons that exist", async 
   assert.equal(m.display, "standalone");
   assert.ok(m.icons!.some((i) => i.sizes === "192x192") && m.icons!.some((i) => i.sizes === "512x512"));
   for (const i of m.icons!) assert.ok(existsSync(path.join(process.cwd(), "public", i.src)), i.src);
+});
+
+test("bots: AI crawlers are recognised, ordinary browsers and search engines are not", () => {
+  for (const ua of ["Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)", "ClaudeBot/1.0", "Mozilla/5.0 (compatible; PerplexityBot/1.0)", "CCBot/2.0 (https://commoncrawl.org/faq/)", "Bytespider; spider-feedback@bytedance.com", "anthropic-ai"]) assert.equal(isAiBot(ua), true, ua);
+  for (const ua of ["Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Mozilla/5.0 (compatible; bingbot/2.0)", "node", ""]) assert.equal(isAiBot(ua), false, ua);
+  assert.equal(isAiBot(null), false);
+});
+
+test("bots: scanner paths are recognised, real site paths are not", () => {
+  for (const p of ["/.env", "/.git/config", "/wp-login.php", "/wp-admin/setup.php", "/phpmyadmin/", "/xmlrpc.php", "/backup.sql", "/site.zip", "/cgi-bin/test", "/actuator/env", "/a/../../etc/passwd", "/config.json"]) assert.equal(isScannerPath(p), true, p);
+  for (const p of ["/", "/projects", "/contact", "/admin", "/health", "/robots.txt", "/sitemap.xml", "/photos/hero.jpg", "/photos/card/service1_construction.jpg", "/media/u-123.png", "/api/content", "/manifest.webmanifest"]) assert.equal(isScannerPath(p), false, p);
 });

@@ -5,6 +5,7 @@ import { prisma } from "../db/db.js";
 import { clearFails, changePassword, endSession, isAdmin, recordFail, revokeSessions, startSession, throttled, verifyPassword } from "./auth.js";
 import { AdminGuard } from "./admin.guard.js";
 import { clientIp, fail, ok } from "../common/http.js";
+import { notifySecurity } from "../common/notify.js";
 import { db } from "../common/require-db.js";
 
 const passwordBody = z.object({ current: z.string(), next: z.string().min(12).max(100) });
@@ -23,9 +24,13 @@ export class AuthController {
     const password = (body as { password?: unknown } | undefined)?.password;
     if (typeof password !== "string" || !password || password.length > 200) { recordFail(ip); fail("รหัสผ่านไม่ถูกต้อง", 401); }
     recordFail(ip); // count the attempt before the slow hash so parallel bursts cannot all slip past the limit
-    if (!(await verifyPassword(password as string))) fail("รหัสผ่านไม่ถูกต้อง", 401);
+    if (!(await verifyPassword(password as string))) {
+      if (throttled(ip)) void notifySecurity(`มีการลองรหัสแอดมินผิดหลายครั้ง จึงล็อกที่อยู่ ${ip} ไว้ 15 นาที`);
+      fail("รหัสผ่านไม่ถูกต้อง", 401);
+    }
     clearFails(ip);
     startSession(res);
+    void notifySecurity(`มีการเข้าสู่ระบบหลังบ้านสำเร็จ (ที่อยู่ ${ip}) ถ้าไม่ใช่คุณ ให้เปลี่ยนรหัสผ่านทันที`);
     return ok();
   }
 

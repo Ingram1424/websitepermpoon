@@ -15,3 +15,17 @@ export async function notifyInquiry(i: { name: string; phone: string; lineId?: s
     });
   } catch { /* notification is best-effort; the inquiry is already saved */ }
 }
+
+/** Security alert to the company LINE (login lockouts, admin sign-ins). Same env vars as above; no-op when unset; never throws. */
+export async function notifySecurity(message: string) {
+  const token = process.env.LINE_CHANNEL_TOKEN, to = process.env.LINE_NOTIFY_TO;
+  if (!token || !to) return;
+  try {
+    await fetch("https://api.line.me/v2/bot/message/push", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ to, messages: [{ type: "text", text: `🔐 ${message}`.slice(0, 900) }] }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch { /* best-effort */ }
+}

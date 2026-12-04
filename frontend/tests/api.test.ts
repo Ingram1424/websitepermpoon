@@ -166,3 +166,16 @@ skip("password change refuses a new password shorter than 12 characters", async 
   assert.equal((await call("POST", "/api/admin/login", { password: PASSWORD })).status, 200);
   assert.equal((await call("POST", "/api/admin/password", { current: PASSWORD, next: "short-11-ch" })).status, 400);
 });
+
+skip("AI crawlers and scanners are turned away; robots.txt and health stay open", async () => {
+  const get = (path: string, ua: string) => fetch(BASE + path, { headers: { "user-agent": ua } });
+  assert.equal((await get("/", "Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)")).status, 403);
+  assert.equal((await get("/projects", "ClaudeBot/1.0")).status, 403);
+  assert.equal((await get("/", "Mozilla/5.0 (Windows NT 10.0) Chrome/126.0 Safari/537.36")).status, 200);
+  assert.equal((await get("/robots.txt", "GPTBot")).status, 200, "bots may read robots.txt to learn they are not welcome");
+  assert.equal((await get("/health", "GPTBot")).status, 200);
+  for (const p of ["/.env", "/wp-login.php", "/.git/config", "/phpmyadmin/"]) assert.equal((await get(p, "Mozilla/5.0 Chrome/126.0")).status, 404, p);
+  const robots = await (await get("/robots.txt", "curl/8")).text();
+  assert.match(robots, /User-Agent: GPTBot/i);
+  assert.match(robots, /Disallow: \//);
+});
