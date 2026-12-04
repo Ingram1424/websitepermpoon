@@ -1,5 +1,24 @@
-.DS_Store
-node_modules
-.vercel
-*.log
+node_modules/
+.next/
+out/
+dist/
+coverage/
 .env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+.DS_Store
+*.pem
+
+# backend: generated Prisma client, local dev store and uploads
+/backend/src/generated/
+.data/
+.uploads/
+
+# local tooling and reference material (not part of the app)
+.omc/
+reference/
+
+# generated demo videos / storyboards (not part of the app)
+video-out/

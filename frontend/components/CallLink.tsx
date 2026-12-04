@@ -1,0 +1,56 @@
+"use client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { telHref } from "@/lib/contact";
+
+/** A phone link that asks first: shows the number in a dialog and only dials after the visitor confirms. Without JS it is a plain tel: link. */
+export default function CallLink({ phone, className, children, "aria-label": label }: { phone: string; className?: string; children: ReactNode; "aria-label"?: string }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const yes = useRef<HTMLAnchorElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden"; // the page must not scroll under the dialog
+    yes.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setOpen(false); return; }
+      if (e.key !== "Tab") return;
+      // keep Tab inside the dialog
+      const f = box.current?.querySelectorAll<HTMLElement>("a[href],button");
+      if (!f?.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("keydown", key);
+      document.body.style.overflow = prevOverflow;
+      opener?.focus(); // give focus back to the link that opened the dialog
+    };
+  }, [open]);
+  const copy = async () => { try { await navigator.clipboard.writeText(phone); setCopied(true); } catch { /* clipboard unavailable */ } };
+  return (
+    <>
+      <a href={telHref(phone)} aria-label={label} className={className} onClick={(e) => { e.preventDefault(); setCopied(false); setOpen(true); }}>{children}</a>
+      {open && createPortal(
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-ink/70 p-4 backdrop-blur-sm sm:items-center" onClick={() => setOpen(false)}>
+          <div ref={box} role="dialog" aria-modal="true" aria-label="ยืนยันการโทร" onClick={(e) => e.stopPropagation()} className="w-full max-w-sm bg-white p-6 text-center shadow-2xl sm:p-8" style={{ paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))" }}>
+            <p className="eyebrow">CALL / โทรหาเรา</p>
+            <p className="mt-3 text-sm text-muted">ต้องการโทรไปที่เบอร์นี้ใช่หรือไม่</p>
+            <p className="mt-2 font-mono text-3xl font-black tracking-wide text-accent" data-testid="call-number">{phone}</p>
+            <div className="mt-6 grid gap-3">
+              <a ref={yes} href={telHref(phone)} onClick={() => setOpen(false)} className="btn btn-accent">ยืนยัน โทรเลย</a>
+              <button type="button" onClick={copy} className="btn btn-ghost !py-2.5 text-sm">{copied ? "คัดลอกแล้ว ✓" : "คัดลอกเบอร์"}</button>
+              <button type="button" onClick={() => setOpen(false)} className="py-2 text-sm font-bold text-muted transition hover:text-fg">ยกเลิก</button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
