@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { categoryImage, serviceImage, stepImage } from "../lib/photos";
-import { areas, estimator, officeMap, steps } from "../lib/content";
+import { estimator } from "../lib/content";
+import { defaultContent } from "./fixtures";
 import { isAiBot, isScannerPath } from "../lib/bots";
 import { defaultServices, defaultSite } from "./fixtures";
 
@@ -16,7 +17,7 @@ test("every service title maps to its own existing photo", () => {
 });
 
 test("every step maps to an existing photo", () => {
-  for (const [i, s] of steps.entries()) assert.ok(existsSync(publicFile(stepImage(s.t, i))));
+  for (const [i, s] of defaultContent.steps.entries()) assert.ok(existsSync(publicFile(stepImage(s.t, i))));
 });
 
 test("category covers exist; unknown category has none", () => {
@@ -42,8 +43,9 @@ test("estimator rate keys exist in site settings and tiers are sane", () => {
 });
 
 test("page copy is intact", () => {
-  assert.equal(steps.length, 5);
-  assert.equal(areas.length, 2);
+  assert.equal(defaultContent.steps.length, 5);
+  assert.equal(defaultContent.areas.length, 2);
+  const officeMap = defaultContent.officeMap;
   assert.ok(officeMap.lat > 13 && officeMap.lat < 14 && officeMap.lng > 100 && officeMap.lng < 101);
 });
 

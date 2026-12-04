@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { about, areas, faqs, guarantees, officeMap, steps, type Hero, type Service, type Site } from "@/lib/content";
+import type { Hero, PageContent, Service, Site } from "@/lib/content";
 import { CountUp, HeroDepth, Reveal } from "./Motion";
 import AreaExplorer from "./AreaExplorer";
 import { serviceImage, stepImage } from "@/lib/photos";
@@ -18,7 +18,7 @@ export function SectionHead({ n, en, th, sub, desc, dark = false }: { n: string;
   );
 }
 
-export function HeroSection({ hero, site }: { hero: Hero; site?: Site }) {
+export function HeroSection({ hero, site, bullets }: { hero: Hero; site?: Site; bullets: string[] }) {
   return (
     <>
     <section id="top" className="relative bg-ink text-white">
@@ -36,7 +36,7 @@ export function HeroSection({ hero, site }: { hero: Hero; site?: Site }) {
           </h1>
           <p className="hero-line mt-6 max-w-2xl text-base text-white/85 sm:text-xl lg:mt-5 lg:text-[clamp(1rem,2.2vh,1.3rem)]" style={{ animationDelay: ".5s" }}>{hero.subtitle}</p>
           <ul className="hero-bullets mt-7 grid max-w-xl gap-x-8 gap-y-2.5 text-sm font-semibold sm:grid-cols-2 lg:mt-5">
-            {["สัญญามาตรฐาน BOQ ชัดเจน", "วิศวกรคุมงานทุกสัปดาห์", "รับประกันโครงสร้าง 1-5 ปี", "นัดหมายสำรวจหน้างานฟรี"].map((t) => <li key={t} className="flex items-center gap-3"><span className="h-2.5 w-2.5 shrink-0 bg-sky-300" />{t}</li>)}
+            {bullets.map((t) => <li key={t} className="flex items-center gap-3"><span className="h-2.5 w-2.5 shrink-0 bg-sky-300" />{t}</li>)}
           </ul>
         </div>
       </div>
@@ -67,7 +67,7 @@ export function Ticker({ items }: { items: string[] }) {
   );
 }
 
-export function AboutSection() {
+export function AboutSection({ about }: { about: PageContent["about"] }) {
   return (
     <section id="about" className="container-x relative py-16 sm:py-24">
       <SectionHead n="04" en="ABOUT US" th="เกี่ยวกับเรา" sub={about.title} />
@@ -85,7 +85,7 @@ export function AboutSection() {
   );
 }
 
-export function ServicesSection({ services }: { services: Service[] }) {
+export function ServicesSection({ services, steps }: { services: Service[]; steps: PageContent["steps"] }) {
   return (
     <section id="services" className="relative border-y border-line bg-white py-16 sm:py-24">
       <div className="container-x">
@@ -129,7 +129,7 @@ export function ServicesSection({ services }: { services: Service[] }) {
   );
 }
 
-export function TrustSection({ site }: { site: Site }) {
+export function TrustSection({ site, guarantees, officeMap }: { site: Site; guarantees: PageContent["guarantees"]; officeMap: PageContent["officeMap"] }) {
   const gmaps = `https://www.google.com/maps/search/?api=1&query=${officeMap.lat}%2C${officeMap.lng}`;
   const facts: [string, string][] = [
     ["ชื่อนิติบุคคล", site.companyName],
@@ -191,11 +191,11 @@ export function TrustSection({ site }: { site: Site }) {
   );
 }
 
-export function AreasSection() {
+export function AreasSection({ areas, officeMap }: { areas: PageContent["areas"]; officeMap: PageContent["officeMap"] }) {
   return (
     <section id="areas" className="container-x py-16 sm:py-24">
       <SectionHead n="05" en="SERVICE AREAS" th="พื้นที่ให้บริการ" sub="พร้อมเข้าสำรวจหน้างานทั่วปริมณฑล" desc="ทีมงานพร้อมเข้าวัดพื้นที่จริงและประเมินราคาภายใน 24-48 ชั่วโมง" />
-      <AreaExplorer />
+      <AreaExplorer areas={areas} officeMap={officeMap} />
     </section>
   );
 }
@@ -225,7 +225,7 @@ export function ContactInfo({ site }: { site: Site }) {
 }
 
 /** Office photo + live map with the pin on the real location. */
-export function OfficeMap({ site }: { site: Site }) {
+export function OfficeMap({ site, officeMap }: { site: Site; officeMap: PageContent["officeMap"] }) {
   const { lat, lng } = officeMap;
   const embed = `https://maps.google.com/maps?q=${lat},${lng}&z=17&hl=th&output=embed`;
   const gmaps = `https://www.google.com/maps/search/?api=1&query=${lat}%2C${lng}`;
@@ -242,7 +242,7 @@ export function OfficeMap({ site }: { site: Site }) {
   );
 }
 
-export function Faq() {
+export function Faq({ faqs }: { faqs: PageContent["faqs"] }) {
   return (
     <section id="faq" className="border-y border-line bg-white py-16 sm:py-24">
       <div className="container-x max-w-4xl">

@@ -179,3 +179,30 @@ skip("AI crawlers and scanners are turned away; robots.txt and health stay open"
   assert.match(robots, /User-Agent: GPTBot/i);
   assert.match(robots, /Disallow: \//);
 });
+
+skip("admin edits to page content show on the website pages (about, faq, steps, areas, top bar, hero bullets) and nothing is hard-coded", async () => {
+  assert.equal((await call("POST", "/api/admin/login", { password: PASSWORD })).status, 200);
+  const orig = (await call("GET", "/api/admin/settings")).json.content;
+  const m = "ทดสอบ" + Date.now().toString().slice(-6);
+  const next = {
+    ...orig,
+    about: { ...orig.about, title: "หัวข้อ " + m },
+    steps: [{ t: "ขั้น " + m, d: "d" }, ...orig.steps],
+    guarantees: [{ t: "การันตี " + m, d: "d" }, ...orig.guarantees],
+    faqs: [{ q: "คำถาม " + m, a: "คำตอบ " + m }, ...orig.faqs],
+    areas: [{ title: "พื้นที่ " + m, tag: "t", places: ["จังหวัด " + m] }, ...orig.areas],
+    heroBullets: ["จุดเด่น " + m],
+    topBar: ["แถบ " + m],
+  };
+  try {
+    assert.equal((await call("PUT", "/api/admin/settings", { content: next })).status, 200);
+    const h = await home();
+    for (const t of ["หัวข้อ " + m, "ขั้น " + m, "การันตี " + m, "คำถาม " + m, "จังหวัด " + m, "จุดเด่น " + m, "แถบ " + m]) assert.ok(h.includes(t), t);
+    assert.ok(!h.includes("สัญญามาตรฐาน BOQ ชัดเจน"), "old hero bullet is gone once the admin replaces it");
+    const contact = await fetch(BASE + "/contact").then((r) => r.text());
+    assert.ok(contact.includes("แถบ " + m), "top bar also shows on the contact page");
+  } finally {
+    await call("PUT", "/api/admin/settings", { content: orig });
+  }
+  assert.ok(!(await home()).includes(m), "restored");
+});

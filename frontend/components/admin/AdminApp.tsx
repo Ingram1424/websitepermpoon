@@ -1,11 +1,11 @@
 "use client";
 import { StarPicker, Stars } from "@/components/Stars";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Hero, Service, Site } from "@/lib/content";
+import type { Hero, PageContent, Service, Site } from "@/lib/content";
 import type { ProjectDTO, ReviewDTO } from "@/lib/data";
 
 type Inquiry = { id: string; name: string; phone: string; lineId: string | null; service: string; location: string; details: string | null; status: string; createdAt: string };
-type TabId = "home" | "inquiries" | "projects" | "reviews" | "hero" | "site" | "security";
+type TabId = "home" | "inquiries" | "projects" | "reviews" | "hero" | "site" | "content" | "security";
 type Say = (ok: boolean, t: string) => void;
 
 const NAV: { group: string; items: { id: TabId; label: string; hint: string }[] }[] = [
@@ -17,6 +17,7 @@ const NAV: { group: string; items: { id: TabId; label: string; hint: string }[] 
   { group: "เนื้อหาบนเว็บ", items: [
     { id: "projects", label: "ผลงาน", hint: "เพิ่ม แก้ไข ลบผลงาน" },
     { id: "hero", label: "หน้าแรก & บริการ", hint: "พาดหัว ตัวเลข การ์ดบริการ" },
+    { id: "content", label: "เนื้อหาเว็บไซต์", hint: "เกี่ยวกับเรา ขั้นตอน การันตี คำถามที่พบบ่อย พื้นที่บริการ แผนที่" },
     { id: "site", label: "ข้อมูลติดต่อ & ราคา", hint: "เบอร์โทร LINE เรทประเมินราคา" },
   ] },
   { group: "ระบบ", items: [{ id: "security", label: "รหัสผ่าน", hint: "เปลี่ยนรหัสเข้าหลังบ้าน" }] },
@@ -129,6 +130,7 @@ export default function AdminApp({ initialAuthed, preview, resetToken = "" }: { 
           {tab === "reviews" && <Reviews say={say} />}
           {tab === "site" && <SiteForm say={say} />}
           {tab === "hero" && <HeroForm say={say} />}
+          {tab === "content" && <ContentForm say={say} />}
           {tab === "security" && <Security say={say} />}
         </main>
       </div>
@@ -373,8 +375,8 @@ function Reviews({ say }: { say: Say }) {
 }
 
 function useSettings(say: Say) {
-  const [d, setD] = useState<{ site: Site; hero: Hero; services: Service[] } | null>(null);
-  useEffect(() => { api<{ site: Site; hero: Hero; services: Service[] }>("/api/admin/settings").then((r) => r.success ? setD(r) : say(false, r.error ?? "โหลดไม่สำเร็จ")); }, [say]);
+  const [d, setD] = useState<{ site: Site; hero: Hero; services: Service[]; content: PageContent } | null>(null);
+  useEffect(() => { api<{ site: Site; hero: Hero; services: Service[]; content: PageContent }>("/api/admin/settings").then((r) => r.success ? setD(r) : say(false, r.error ?? "โหลดไม่สำเร็จ")); }, [say]);
   const save = async (part: object) => { const r = await api("/api/admin/settings", "PUT", part); say(r.success, r.success ? "บันทึกแล้ว แสดงบนหน้าเว็บทันที" : r.error ?? "บันทึกไม่สำเร็จ"); };
   return { d, setD, save };
 }
@@ -425,20 +427,125 @@ function HeroForm({ say }: { say: Say }) {
         </Card>
         <button className="btn btn-accent">บันทึกหน้าแรก</button>
       </form>
-      <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); save({ services: sv }); }}>
+      <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); save({ services: sv.map((x) => ({ ...x, points: x.points.filter((t) => t.trim()) })) }); }}>
         <Card title="รายการบริการ" hint="แสดงเป็นตารางขอบเขตงานบนหน้าเว็บ จุดเด่นพิมพ์บรรทัดละข้อ">
           <div className="space-y-4">{sv.map((s, i) => (
             <div key={i} className="space-y-3 border border-line p-4">
               <p className="font-mono text-xs font-bold text-accent2">บริการที่ {String(i + 1).padStart(2, "0")}</p>
               <Field l="ชื่อบริการ"><input className={inp} value={s.title} onChange={(e) => setSv(i, { title: e.target.value })} /></Field>
               <Field l="คำอธิบาย"><textarea rows={3} className={inp} value={s.desc} onChange={(e) => setSv(i, { desc: e.target.value })} /></Field>
-              <Field l="จุดเด่น" hint="บรรทัดละข้อ"><textarea rows={3} className={inp} value={s.points.join("\n")} onChange={(e) => setSv(i, { points: e.target.value.split("\n").filter(Boolean) })} /></Field>
+              <Field l="จุดเด่น" hint="บรรทัดละข้อ"><textarea rows={3} className={inp} value={s.points.join("\n")} onChange={(e) => setSv(i, { points: e.target.value.split("\n") })} /></Field>
               <div className="flex gap-2"><button type="button" disabled={!i} onClick={() => { const a = [...sv]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; setD({ ...d, services: a }); }} className={`${btnSm} btn-ghost disabled:opacity-30`}>เลื่อนขึ้น</button><button type="button" className={btnDanger} onClick={() => setD({ ...d, services: sv.filter((_, j) => j !== i) })}>ลบบริการนี้</button></div>
             </div>))}</div>
         </Card>
         <div className="flex gap-3"><button type="button" className="btn btn-ghost" onClick={() => setD({ ...d, services: [...sv, { title: "บริการใหม่", desc: "", points: [] }] })}>เพิ่มบริการ</button><button className="btn btn-accent">บันทึกบริการ</button></div>
       </form>
     </div>
+  );
+}
+
+/** Editable list of rows with add / remove / move-up controls. */
+function Rows<T>({ items, onChange, blank, addLabel, min = 0, children }: { items: T[]; onChange: (n: T[]) => void; blank: T; addLabel: string; min?: number; children: (it: T, set: (p: Partial<T>) => void, i: number) => React.ReactNode }) {
+  const put = (i: number, p: Partial<T>) => onChange(items.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const swap = (i: number) => { const a = [...items]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; onChange(a); };
+  return (
+    <div className="space-y-4">
+      {items.map((it, i) => (
+        <div key={i} className="space-y-3 border border-line p-4">
+          {children(it, (p) => put(i, p), i)}
+          <div className="flex gap-2">
+            <button type="button" disabled={!i} onClick={() => swap(i)} className={`${btnSm} btn-ghost disabled:opacity-30`}>เลื่อนขึ้น</button>
+            <button type="button" disabled={items.length <= min} onClick={() => onChange(items.filter((_, j) => j !== i))} className={`${btnDanger} disabled:opacity-30`}>ลบ</button>
+          </div>
+        </div>
+      ))}
+      <button type="button" className="btn btn-ghost" onClick={() => onChange([...items, blank])}>{addLabel}</button>
+    </div>
+  );
+}
+
+function ContentForm({ say }: { say: Say }) {
+  const { d, setD, save } = useSettings(say);
+  const [ll, setLl] = useState<{ lat: string; lng: string } | null>(null);
+  if (!d) return <p className="text-muted">กำลังโหลด...</p>;
+  const c = d.content; const set = (p: Partial<PageContent>) => setD({ ...d, content: { ...c, ...p } });
+  const map = ll ?? { lat: String(c.officeMap.lat), lng: String(c.officeMap.lng) };
+  const lines = (t: string) => t.split("\n");
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trim = (xs: string[]) => xs.map((x) => x.trim()).filter(Boolean);
+    const lat = Number(map.lat), lng = Number(map.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return say(false, "พิกัดแผนที่ต้องเป็นตัวเลข");
+    save({ content: {
+      ...c,
+      about: { ...c.about, body: trim(c.about.body) },
+      areas: c.areas.map((a) => ({ ...a, places: trim(a.places) })),
+      heroBullets: trim(c.heroBullets), topBar: trim(c.topBar), officeMap: { lat, lng },
+    } });
+  };
+  return (
+    <form className="max-w-4xl space-y-6" onSubmit={submit}>
+      <Card title="ข้อความเด่น" hint="ข้อความสั้นที่แสดงในแถบด้านบนสุดของเว็บ และรายการติ๊กใต้พาดหัวหน้าปก (บรรทัดละข้อ)">
+        <div className="space-y-5">
+          <Field l="แถบด้านบนสุด" hint="บรรทัดละข้อ คั่นด้วยเครื่องหมาย /"><textarea rows={2} className={inp} value={c.topBar.join("\n")} onChange={(e) => set({ topBar: lines(e.target.value) })} /></Field>
+          <Field l="จุดเด่นใต้พาดหัวหน้าปก" hint="บรรทัดละข้อ"><textarea rows={4} className={inp} value={c.heroBullets.join("\n")} onChange={(e) => set({ heroBullets: lines(e.target.value) })} /></Field>
+        </div>
+      </Card>
+      <Card title="เกี่ยวกับเรา" hint="ส่วน ABOUT US บนหน้าแรก">
+        <div className="space-y-5">
+          <div className="grid gap-5 md:grid-cols-2">
+            <Field l="ป้ายปีก่อตั้ง" hint="เช่น EST. 2008"><input className={inp} value={c.about.established} onChange={(e) => set({ about: { ...c.about, established: e.target.value } })} /></Field>
+            <Field l="หัวข้อ"><input className={inp} value={c.about.title} onChange={(e) => set({ about: { ...c.about, title: e.target.value } })} /></Field>
+          </div>
+          <Rows items={c.about.body} onChange={(body) => set({ about: { ...c.about, body } })} blank="" addLabel="เพิ่มย่อหน้า">
+            {(t, _s, i) => <Field l={`ย่อหน้าที่ ${i + 1}`}><textarea rows={4} className={inp} value={t} onChange={(e) => set({ about: { ...c.about, body: c.about.body.map((x, j) => (j === i ? e.target.value : x)) } })} /></Field>}
+          </Rows>
+          <Field l="วิสัยทัศน์"><textarea rows={2} className={inp} value={c.about.vision} onChange={(e) => set({ about: { ...c.about, vision: e.target.value } })} /></Field>
+          <Field l="พันธกิจ"><textarea rows={2} className={inp} value={c.about.mission} onChange={(e) => set({ about: { ...c.about, mission: e.target.value } })} /></Field>
+        </div>
+      </Card>
+      <Card title="ขั้นตอนการทำงาน" hint="แสดงเป็นลำดับขั้นใต้ส่วนบริการ (อย่างน้อย 1 ขั้น)">
+        <Rows items={c.steps} onChange={(steps) => set({ steps })} blank={{ t: "ขั้นตอนใหม่", d: "" }} addLabel="เพิ่มขั้นตอน" min={1}>
+          {(x, p, i) => (<>
+            <p className="font-mono text-xs font-bold text-accent2">ขั้นที่ {i + 1}</p>
+            <Field l="ชื่อขั้นตอน"><input className={inp} value={x.t} onChange={(e) => p({ t: e.target.value })} /></Field>
+            <Field l="คำอธิบาย"><textarea rows={2} className={inp} value={x.d} onChange={(e) => p({ d: e.target.value })} /></Field>
+          </>)}
+        </Rows>
+      </Card>
+      <Card title="จุดเด่นและการรับประกัน" hint="การ์ดในส่วนความน่าเชื่อถือ">
+        <Rows items={c.guarantees} onChange={(guarantees) => set({ guarantees })} blank={{ t: "หัวข้อใหม่", d: "" }} addLabel="เพิ่มรายการ">
+          {(x, p) => (<>
+            <Field l="หัวข้อ"><input className={inp} value={x.t} onChange={(e) => p({ t: e.target.value })} /></Field>
+            <Field l="คำอธิบาย"><textarea rows={2} className={inp} value={x.d} onChange={(e) => p({ d: e.target.value })} /></Field>
+          </>)}
+        </Rows>
+      </Card>
+      <Card title="คำถามที่พบบ่อย (FAQ)" hint="แสดงที่ส่วน FAQ และเป็นข้อมูลให้ Google ด้วย">
+        <Rows items={c.faqs} onChange={(faqs) => set({ faqs })} blank={{ q: "คำถามใหม่", a: "" }} addLabel="เพิ่มคำถาม">
+          {(x, p) => (<>
+            <Field l="คำถาม"><input className={inp} value={x.q} onChange={(e) => p({ q: e.target.value })} /></Field>
+            <Field l="คำตอบ"><textarea rows={3} className={inp} value={x.a} onChange={(e) => p({ a: e.target.value })} /></Field>
+          </>)}
+        </Rows>
+      </Card>
+      <Card title="พื้นที่ให้บริการ" hint="กลุ่มพื้นที่และรายชื่อจังหวัด/เขต (บรรทัดละแห่ง)">
+        <Rows items={c.areas} onChange={(areas) => set({ areas })} blank={{ title: "กลุ่มพื้นที่ใหม่", tag: "", places: [] }} addLabel="เพิ่มกลุ่มพื้นที่">
+          {(x, p) => (<>
+            <Field l="ชื่อกลุ่ม"><input className={inp} value={x.title} onChange={(e) => p({ title: e.target.value })} /></Field>
+            <Field l="ป้ายกำกับ" hint="เช่น สำรวจฟรี"><input className={inp} value={x.tag} onChange={(e) => p({ tag: e.target.value })} /></Field>
+            <Field l="รายชื่อพื้นที่" hint="บรรทัดละแห่ง"><textarea rows={5} className={inp} value={x.places.join("\n")} onChange={(e) => p({ places: lines(e.target.value) })} /></Field>
+          </>)}
+        </Rows>
+      </Card>
+      <Card title="พิกัดแผนที่สำนักงาน" hint="ละติจูด/ลองจิจูดจาก Google Maps (คลิกขวาที่จุด แล้วคัดลอกตัวเลขคู่แรก)">
+        <div className="grid gap-5 md:grid-cols-2">
+          <Field l="ละติจูด (Lat)"><input className={inp} inputMode="decimal" value={map.lat} onChange={(e) => setLl({ ...map, lat: e.target.value })} /></Field>
+          <Field l="ลองจิจูด (Lng)"><input className={inp} inputMode="decimal" value={map.lng} onChange={(e) => setLl({ ...map, lng: e.target.value })} /></Field>
+        </div>
+      </Card>
+      <button className="btn btn-accent">บันทึกเนื้อหา</button>
+    </form>
   );
 }
 

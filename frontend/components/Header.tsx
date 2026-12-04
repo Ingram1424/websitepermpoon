@@ -6,7 +6,7 @@ import CallLink from "./CallLink";
 
 const nav = [["#about", "ประวัติบริษัท"], ["#services", "บริการ"], ["/projects", "ผลงาน"], ["#trust", "ความน่าเชื่อถือ"], ["#estimator", "ประเมินราคา"], ["#reviews", "รีวิว"], ["#areas", "พื้นที่บริการ"], ["#faq", "FAQ"]];
 
-export default function Header({ site }: { site: Site }) {
+export default function Header({ site, topBar }: { site: Site; topBar: string[] }) {
   const [open, setOpen] = useState(false);
   const [stuck, setStuck] = useState(false);
   const [active, setActive] = useState("");
@@ -32,7 +32,7 @@ export default function Header({ site }: { site: Site }) {
     <header className={`sticky top-0 z-40 bg-white/85 backdrop-blur-md transition-shadow ${stuck ? "shadow-[0_10px_30px_-18px_rgba(8,26,53,.45)]" : ""}`}>
       <div className="hidden bg-ink text-[13px] text-white/80 lg:block">
         <div className="container-x flex items-center justify-between py-2">
-          <span>มีใบประกอบวิชาชีพวิศวกรรมควบคุม<span className="px-3 text-accent2">/</span>สัญญามาตรฐาน BOQ โปร่งใส</span>
+          <span>{topBar.map((t, i) => <span key={i}>{i > 0 && <span className="px-3 text-accent2">/</span>}{t}</span>)}</span>
           <span className="flex gap-6 font-mono text-xs tracking-normal"><CallLink phone={site.phone} className="transition hover:text-white">โทร {site.phone}</CallLink><span>Line: {site.lineId}</span><span>{site.workDays}</span></span>
         </div>
       </div>

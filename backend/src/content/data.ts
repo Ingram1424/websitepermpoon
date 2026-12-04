@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { prisma } from "../db/db.js";
-import { defaultHero, defaultServices, defaultSite, type Hero, type Service, type Site } from "./defaults.js";
+import { defaultContent, defaultHero, defaultServices, defaultSite, type Content, type Hero, type Service, type Site } from "./defaults.js";
 
 export const previewMode = !prisma;
 const seed = async <T,>(f: string): Promise<T> =>
@@ -25,6 +25,7 @@ export async function getSite(): Promise<Site> {
   return { ...defaultSite, ...stored };
 }
 export async function getHero(): Promise<Hero> { return { ...defaultHero, ...(await getSetting<Partial<Hero>>("hero")) }; }
+export async function getPageContent(): Promise<Content> { return { ...defaultContent, ...(await getSetting<Partial<Content>>("content")) }; }
 export async function getServices(): Promise<Service[]> { return (await getSetting<Service[]>("services")) ?? defaultServices; }
 
 export async function getProjects(): Promise<ProjectDTO[]> {
@@ -43,6 +44,6 @@ export async function getReviews(all = false): Promise<ReviewDTO[]> {
 
 /** Everything the public page needs, in one round trip. */
 export async function getContent() {
-  const [site, hero, services, projects, reviews] = await Promise.all([getSite(), getHero(), getServices(), getProjects(), getReviews()]);
-  return { site, hero, services, projects, reviews, preview: previewMode };
+  const [site, hero, services, content, projects, reviews] = await Promise.all([getSite(), getHero(), getServices(), getPageContent(), getProjects(), getReviews()]);
+  return { site, hero, services, content, projects, reviews, preview: previewMode };
 }

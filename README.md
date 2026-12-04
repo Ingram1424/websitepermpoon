@@ -56,7 +56,7 @@ npm install && npm run dev -- -H 127.0.0.1
 
 - ประเภทข้อมูล `Site / Hero / Service` และ `ProjectDTO / ReviewDTO` ประกาศซ้ำ 2 ที่: `backend/src/content/` ↔ `frontend/lib/content.ts`, `frontend/lib/data.ts` — **แก้ฝั่งหนึ่งต้องแก้อีกฝั่งด้วย**
 - ข้อความ error ทุกอันมีรูป `{ "success": false, "error": "..." }`
-- ค่าเริ่มต้นของเนื้อหาที่แอดมินแก้ได้ (site / hero / services) อยู่ที่ `backend/src/content/defaults.ts`
+- ค่าเริ่มต้นของเนื้อหาที่แอดมินแก้ได้ (site / hero / services / content — เกี่ยวกับเรา ขั้นตอน การันตี FAQ พื้นที่บริการ พิกัดแผนที่ ข้อความเด่น แถบบนสุด) อยู่ที่ `backend/src/content/defaults.ts`
 
 ## ทดสอบ
 

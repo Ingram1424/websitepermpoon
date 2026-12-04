@@ -16,10 +16,10 @@ export const metadata: Metadata = {
 
 async function Contact() {
   await connection();
-  const { site } = await getContent();
+  const { site, content } = await getContent();
   return (
     <>
-      <Header site={site} />
+      <Header site={site} topBar={content.topBar} />
       <main>
       <div className="relative overflow-hidden bg-bg">
           <div aria-hidden className="absolute inset-0 bg-cover bg-center opacity-[.16] grayscale" style={{ backgroundImage: "url(/photos/about.jpg)" }} />

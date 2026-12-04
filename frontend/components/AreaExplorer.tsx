@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { areas, officeMap } from "@/lib/content";
+import type { PageContent } from "@/lib/content";
 import { Reveal } from "./Motion";
 
 /** "ชลบุรี (พัทยา/ศรีราชา)" -> search text for the map. Entries that are not a place name ("อื่นๆ ตามตกลง") return null. */
@@ -11,7 +11,7 @@ function query(place: string): string | null {
   return `จังหวัด${name}`;
 }
 
-export default function AreaExplorer() {
+export default function AreaExplorer({ areas, officeMap }: { areas: PageContent["areas"]; officeMap: PageContent["officeMap"] }) {
   const [place, setPlace] = useState<string | null>(null);
   const q = place ? query(place) : null;
   const src = q

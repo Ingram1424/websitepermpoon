@@ -1,9 +1,9 @@
-import { faqs, type Site } from "./content";
+import type { PageContent, Site } from "./content";
 
 export const SITE_URL = (process.env.SITE_URL ?? "https://phoemphoon.com").replace(/\/$/, "");
 
 /** schema.org LocalBusiness + FAQPage, built from the admin-editable site settings. */
-export function jsonLd(site: Site) {
+export function jsonLd(site: Site, faqs: PageContent["faqs"]) {
   return {
     "@context": "https://schema.org",
     "@graph": [

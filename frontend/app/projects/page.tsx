@@ -17,10 +17,10 @@ export const metadata: Metadata = {
 
 async function Projects() {
   await connection();
-  const { site, projects } = await getContent();
+  const { site, content, projects } = await getContent();
   return (
     <>
-      <Header site={site} />
+      <Header site={site} topBar={content.topBar} />
       <main>
         <Portfolio projects={projects} />
         <CtaBand site={site} title="ชอบงานแบบนี้ใช่ไหม? ให้เราดูหน้างานคุณฟรี" sub="วิศวกรลงสำรวจ ประเมินงบ และทำ BOQ ให้โดยไม่มีค่าใช้จ่าย ตอบกลับภายใน 24 ชม." />

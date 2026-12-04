@@ -15,7 +15,7 @@ import Header from "../components/Header";
 import Reviews from "../components/Reviews";
 import { StarPicker } from "../components/Stars";
 import { InquiryForm, ReviewForm } from "../components/Forms";
-import { defaultServices, defaultSite } from "./fixtures";
+import { defaultContent, defaultServices, defaultSite } from "./fixtures";
 
 const seed = JSON.parse(fs.readFileSync(path.join(process.cwd(), "tests", "portfolio.fixture.json"), "utf8")).map((p: object, i: number) => ({ id: "s" + i, ...p }));
 let root: Root | null = null;
@@ -78,7 +78,7 @@ test("InquiryForm: shows server error message when the API rejects", async () =>
 });
 
 test("AreaExplorer: clicking a province points the map at it; click again resets", async () => {
-  const h = await mount(<AreaExplorer />);
+  const h = await mount(<AreaExplorer areas={defaultContent.areas} officeMap={defaultContent.officeMap} />);
   const frame = () => h.querySelector("iframe")!.getAttribute("src")!;
   assert.match(frame(), /13\.8659277,100\.7170752/);
   await click(byText(h, "button", "นนทบุรี")!);
@@ -142,7 +142,7 @@ test("ExtensionStudio: tabs switch the panel to the matching service", async () 
 });
 
 test("Header: burger opens and closes the mobile menu; menu links close it", async () => {
-  const h = await mount(<Header site={defaultSite} />);
+  const h = await mount(<Header site={defaultSite} topBar={defaultContent.topBar} />);
   const burger = h.querySelector<HTMLElement>('button[aria-label="เมนู"]')!;
   const menu = () => h.querySelector("nav.max-h-\\[75vh\\]");
   assert.equal(menu(), null);
@@ -177,11 +177,11 @@ test("InquiryForm: a CTA elsewhere on the page can prefill service and details",
 
 test("TrustSection: shows registration/licence only when filled in", async () => {
   const { TrustSection } = await import("../components/Sections");
-  let h = await mount(<TrustSection site={defaultSite} />);
+  let h = await mount(<TrustSection site={defaultSite} guarantees={defaultContent.guarantees} officeMap={defaultContent.officeMap} />);
   assert.ok(h.textContent!.includes("จ่ายตามเนื้องานจริง"));
   assert.ok(!h.textContent!.includes("เลขทะเบียนนิติบุคคล"));
   await act(async () => { root!.unmount(); }); host.remove();
-  h = await mount(<TrustSection site={{ ...defaultSite, regNo: "0105500000000" }} />);
+  h = await mount(<TrustSection site={{ ...defaultSite, regNo: "0105500000000" }} guarantees={defaultContent.guarantees} officeMap={defaultContent.officeMap} />);
   assert.ok(h.textContent!.includes("0105500000000"));
 });
 

@@ -4,7 +4,7 @@ import { Body, Controller, Delete, Get, HttpCode, Patch, Post, Put, Query, Uploa
 import { FilesInterceptor } from "@nestjs/platform-express";
 import { z } from "zod";
 import { prisma } from "../db/db.js";
-import { getHero, getProjects, getReviews, getServices, getSite, setSetting } from "../content/data.js";
+import { getHero, getPageContent, getProjects, getReviews, getServices, getSite, setSetting } from "../content/data.js";
 import { deleteImage, putImage } from "../common/storage.js";
 import { AdminGuard } from "../auth/admin.guard.js";
 import { fail, ok } from "../common/http.js";
@@ -116,7 +116,7 @@ export class InquiriesController {
   }
 }
 
-// ---------- settings (site / hero / services) ----------
+// ---------- settings (site / hero / services / page content) ----------
 const site = z.object({
   companyName: z.string().trim().min(1).max(200), tagline: z.string().trim().max(500), phone: z.string().trim().max(40), phone2: z.string().trim().max(40),
   lineId: z.string().trim().max(60), email: z.string().trim().max(120), address: z.string().trim().max(500), workDays: z.string().trim().max(200),
@@ -127,21 +127,33 @@ const hero = z.object({
   eyebrow: z.string().max(300), lines: z.tuple([z.string().max(120), z.string().max(120), z.string().max(120)]), subtitle: z.string().max(1000),
   stats: z.array(z.object({ label: z.string().max(40), value: z.string().max(40), caption: z.string().max(120) })).length(4),
 });
+const lat = z.coerce.number().min(-90).max(90), lng = z.coerce.number().min(-180).max(180);
+const content = z.object({
+  about: z.object({ established: z.string().max(40), title: z.string().min(1).max(200), body: z.array(z.string().min(1).max(1500)).max(8), vision: z.string().max(500), mission: z.string().max(500) }),
+  steps: z.array(z.object({ t: z.string().min(1).max(80), d: z.string().max(300) })).min(1).max(8),
+  guarantees: z.array(z.object({ t: z.string().min(1).max(80), d: z.string().max(300) })).max(12),
+  faqs: z.array(z.object({ q: z.string().min(1).max(300), a: z.string().min(1).max(2000) })).max(30),
+  areas: z.array(z.object({ title: z.string().min(1).max(200), tag: z.string().max(60), places: z.array(z.string().min(1).max(80)).max(60) })).max(6),
+  officeMap: z.object({ lat, lng }),
+  heroBullets: z.array(z.string().min(1).max(120)).max(6),
+  topBar: z.array(z.string().min(1).max(160)).max(4),
+});
 const services = z.array(z.object({ title: z.string().min(1).max(160), desc: z.string().max(600), points: z.array(z.string().max(160)).max(6) })).max(12);
 
 @Controller("api/admin/settings")
 @UseGuards(AdminGuard)
 export class SettingsController {
-  @Get() async get() { return ok({ site: await getSite(), hero: await getHero(), services: await getServices() }); }
+  @Get() async get() { return ok({ site: await getSite(), hero: await getHero(), services: await getServices(), content: await getPageContent() }); }
 
   @Put()
   async put(@Body() body: unknown) {
     db();
-    const b = body as { site?: unknown; hero?: unknown; services?: unknown } | undefined;
+    const b = body as { site?: unknown; hero?: unknown; services?: unknown; content?: unknown } | undefined;
     if (!b || typeof b !== "object") fail("invalid");
     if (b!.site) await setSetting("site", parse(site, b!.site, "ข้อมูลติดต่อ/เรทราคาไม่ถูกต้อง"));
     if (b!.hero) await setSetting("hero", parse(hero, b!.hero, "เนื้อหาหน้าแรกไม่ถูกต้อง"));
     if (b!.services) await setSetting("services", parse(services, b!.services, "บริการไม่ถูกต้อง"));
+    if (b!.content) await setSetting("content", parse(content, b!.content, "เนื้อหาเว็บไซต์ไม่ถูกต้อง"));
     return ok();
   }
 }

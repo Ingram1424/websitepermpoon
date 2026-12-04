@@ -208,3 +208,23 @@ skip("upload: a big photo is stored shrunk, shown by the site through the projec
   }
   assert.equal((await fetch(BASE + "/api/media/" + key)).status, 404, "file removed with the project");
 });
+
+skip("page content (about / steps / faq / areas / map / top bar) is stored in the database, validated, and served in /api/content", async () => {
+  assert.equal((await call("POST", "/api/admin/login", { password: PASSWORD })).status, 200);
+  const orig = (await call("GET", "/api/admin/settings")).json.content;
+  assert.ok(orig && orig.about && orig.faqs.length > 0 && orig.steps.length > 0, "defaults are served until the admin saves their own");
+  const mark = "TEST-CONTENT-" + Date.now();
+  try {
+    const next = { ...orig, about: { ...orig.about, title: mark }, faqs: [{ q: mark + "?", a: "ตอบ" }, ...orig.faqs], topBar: [mark], officeMap: { lat: 13.7, lng: 100.5 } };
+    assert.equal((await call("PUT", "/api/admin/settings", { content: next })).status, 200);
+    const pub = (await call("GET", "/api/content", undefined, false)).json.content;
+    assert.equal(pub.about.title, mark); assert.equal(pub.faqs[0].q, mark + "?"); assert.deepEqual(pub.topBar, [mark]); assert.equal(pub.officeMap.lat, 13.7);
+    assert.equal((await call("PUT", "/api/admin/settings", { content: { ...orig, steps: [] } })).status, 400, "at least one step");
+    assert.equal((await call("PUT", "/api/admin/settings", { content: { ...orig, officeMap: { lat: 999, lng: 0 } } })).status, 400, "latitude out of range");
+    assert.equal((await call("PUT", "/api/admin/settings", { content: { ...orig, faqs: [{ q: "", a: "x" }] } })).status, 400, "empty question");
+    assert.equal((await call("PUT", "/api/admin/settings", { content: next }, false)).status, 401, "needs login");
+  } finally {
+    await call("PUT", "/api/admin/settings", { content: orig });
+  }
+  assert.equal((await call("GET", "/api/content", undefined, false)).json.content.about.title, orig.about.title, "restored");
+});
