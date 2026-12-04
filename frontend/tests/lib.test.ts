@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { categoryImage, focusStyle, serviceImage, stepImage } from "../lib/photos";
+import { categoryImage, serviceImage, stepImage } from "../lib/photos";
 import { estimator } from "../lib/content";
 import { defaultContent } from "./fixtures";
 import { isAiBot, isScannerPath } from "../lib/bots";
@@ -66,11 +66,4 @@ test("bots: AI crawlers are recognised, ordinary browsers and search engines are
 test("bots: scanner paths are recognised, real site paths are not", () => {
   for (const p of ["/.env", "/.git/config", "/wp-login.php", "/wp-admin/setup.php", "/phpmyadmin/", "/xmlrpc.php", "/backup.sql", "/site.zip", "/cgi-bin/test", "/actuator/env", "/a/../../etc/passwd", "/config.json"]) assert.equal(isScannerPath(p), true, p);
   for (const p of ["/", "/projects", "/contact", "/admin", "/health", "/robots.txt", "/sitemap.xml", "/photos/hero.jpg", "/photos/card/service1_construction.jpg", "/media/u-123.png", "/api/content", "/manifest.webmanifest"]) assert.equal(isScannerPath(p), false, p);
-});
-
-test("focusStyle: no adjustment -> no style; a focus point and zoom -> object-position + scale around that point", () => {
-  assert.deepEqual(focusStyle(undefined), {});
-  assert.deepEqual(focusStyle({ x: 50, y: 50, zoom: 1 }), {});
-  assert.deepEqual(focusStyle({ x: 20, y: 70, zoom: 1 }), { objectPosition: "20% 70%", transformOrigin: "20% 70%", transform: undefined });
-  assert.deepEqual(focusStyle({ x: 30, y: 40, zoom: 1.5 }), { objectPosition: "30% 40%", transformOrigin: "30% 40%", transform: "scale(1.5)" });
 });

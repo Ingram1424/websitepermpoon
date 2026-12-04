@@ -16,7 +16,7 @@ const SEED = path.join(process.cwd(), "seed");
 
 const DEFAULTS: Record<Name, () => Row> = {
   setting: () => ({}),
-  project: () => ({ id: randomUUID(), location: "-", desc: "", area: "-", duration: "-", status: null, images: [], cover: { x: 50, y: 50, zoom: 1 }, sortOrder: 0, createdAt: new Date().toISOString() }),
+  project: () => ({ id: randomUUID(), location: "-", desc: "", area: "-", duration: "-", status: null, images: [], sortOrder: 0, createdAt: new Date().toISOString() }),
   review: () => ({ id: randomUUID(), role: "", approved: false, createdAt: new Date().toISOString() }),
   inquiry: () => ({ id: randomUUID(), lineId: null, details: null, status: "new", createdAt: new Date().toISOString() }),
 };

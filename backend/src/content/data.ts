@@ -1,13 +1,13 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { prisma } from "../db/db.js";
-import { defaultContent, defaultHero, defaultServices, defaultSite, NO_FOCUS, type Content, type Focus, type Hero, type Service, type Site } from "./defaults.js";
+import { defaultContent, defaultHero, defaultServices, defaultSite, type Content, type Hero, type Service, type Site } from "./defaults.js";
 
 export const previewMode = !prisma;
 const seed = async <T,>(f: string): Promise<T> =>
   JSON.parse(await fs.readFile(path.join(process.cwd(), "seed", f), "utf8"));
 
-export type ProjectDTO = { id: string; title: string; category: string; badge: string; location: string; desc: string; area: string; duration: string; status: string | null; images: string[]; cover: Focus };
+export type ProjectDTO = { id: string; title: string; category: string; badge: string; location: string; desc: string; area: string; duration: string; status: string | null; images: string[] };
 export type ReviewDTO = { id: string; name: string; role: string; rating: number; comment: string; approved: boolean };
 
 export async function getSetting<T>(key: string): Promise<T | null> {
@@ -30,10 +30,10 @@ export async function getServices(): Promise<Service[]> { return (await getSetti
 
 export async function getProjects(): Promise<ProjectDTO[]> {
   if (!prisma) {
-    return (await seed<(Omit<ProjectDTO, "id" | "cover"> & { cover?: Focus })[]>("portfolio.json")).map((p, i) => ({ id: `seed-${i}`, ...p, cover: p.cover ?? NO_FOCUS })).reverse();
+    return (await seed<Omit<ProjectDTO, "id">[]>("portfolio.json")).map((p, i) => ({ id: `seed-${i}`, ...p })).reverse();
   }
   const rows = await prisma.project.findMany({ orderBy: [{ sortOrder: "desc" }, { createdAt: "desc" }] });
-  return rows.map(({ createdAt: _c, sortOrder: _s, cover, ...p }) => ({ ...p, cover: (cover ?? NO_FOCUS) as Focus }));
+  return rows.map(({ createdAt: _c, sortOrder: _s, ...p }) => p);
 }
 
 export async function getReviews(all = false): Promise<ReviewDTO[]> {

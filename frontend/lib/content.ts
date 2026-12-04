@@ -13,10 +13,7 @@ export type Hero = {
 };
 
 /** `image`: key of a photo the admin uploaded for this service (served at /media/<key>); empty = built-in photo for the topic. */
-/** How a photo is framed on the site: the point (x, y in %) to keep in view and the zoom (1 = whole photo). */
-export type Focus = { x: number; y: number; zoom: number };
-export const NO_FOCUS: Focus = { x: 50, y: 50, zoom: 1 };
-export type Service = { title: string; desc: string; points: string[]; image?: string; focus?: Focus };
+export type Service = { title: string; desc: string; points: string[]; image?: string };
 
 /** Page content the admin edits (backend: GET /api/content -> content). Nothing of it is kept in this code. */
 export type PageContent = {

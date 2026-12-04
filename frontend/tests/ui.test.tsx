@@ -221,19 +221,3 @@ test("admin SaveButton: green 'success' on the button after a good save, red 'fa
   assert.match(btn().className, /bg-red-600/, "red on failure");
   assert.equal(h.querySelector('[role="alert"]')?.textContent, "รหัสผ่านไม่ถูกต้อง", "reason shown next to the same button");
 });
-
-test("admin ImageAdjuster: shows the photo framed as set, offers sliders, and reset puts it back to no adjustment", async () => {
-  const { ImageAdjuster } = await import("../components/admin/AdminApp");
-  let got: unknown = null;
-  const h = await mount(<ImageAdjuster src="/photos/hero.jpg" alt="ทดสอบ" value={{ x: 20, y: 70, zoom: 1.5 }} onChange={(f) => { got = f; }} />);
-  const img = h.querySelector("img")!;
-  assert.match(img.getAttribute("style") ?? "", /object-position:\s*20% 70%/);
-  assert.match(img.getAttribute("style") ?? "", /scale\(1\.5\)/);
-  assert.equal(h.querySelectorAll('input[type="range"]').length, 3, "zoom + horizontal + vertical sliders");
-  const reset = [...h.querySelectorAll("button")].find((b) => /รีเซ็ต/.test(b.textContent ?? ""))!;
-  assert.equal(reset.disabled, false, "reset is available when something is adjusted");
-  await click(reset);
-  assert.deepEqual(got, { x: 50, y: 50, zoom: 1 });
-  const h2 = await mount(<ImageAdjuster src="/photos/hero.jpg" alt="x" value={{ x: 50, y: 50, zoom: 1 }} onChange={() => {}} />);
-  assert.equal([...h2.querySelectorAll("button")].find((b) => /รีเซ็ต/.test(b.textContent ?? ""))!.disabled, true, "nothing to reset");
-});

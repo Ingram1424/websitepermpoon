@@ -227,26 +227,3 @@ skip("a service added in the admin (with its own photo) appears on the home page
   assert.ok(!(await home()).includes(title), "removed again");
   assert.equal((await fetch(BASE + "/media/" + key)).status, 404, "its photo is deleted too");
 });
-
-skip("photo framing set in the admin (focus point + zoom) is saved, validated and applied on the site pages", async () => {
-  assert.equal((await call("POST", "/api/admin/login", { password: PASSWORD })).status, 200);
-  const orig = (await call("GET", "/api/admin/settings")).json.services as any[];
-  const title = "TEST-FRAME-" + Date.now();
-  const body = { title, category: "build", badge: "T", location: "-", desc: "", area: "-", duration: "-", status: null, images: [] as string[] };
-  assert.equal((await call("POST", "/api/admin/projects", { ...body, cover: { x: 12, y: 34, zoom: 9 } })).status, 400, "zoom above 3 refused");
-  assert.equal((await call("POST", "/api/admin/projects", { ...body, cover: { x: 12, y: 34, zoom: 2 } })).status, 200);
-  const id = ((await call("GET", "/api/admin/projects")).json.items as any[]).find((p) => p.title === title).id;
-  try {
-    assert.deepEqual(((await call("GET", "/api/admin/projects")).json.items as any[]).find((p) => p.id === id).cover, { x: 12, y: 34, zoom: 2 });
-    const page = await fetch(BASE + "/projects").then((r) => r.text());
-    assert.match(page, /object-position:\s*12% 34%/, "project card is framed as set");
-    const svc = orig.map((s, i) => (i === 0 ? { ...s, focus: { x: 80, y: 15, zoom: 1.4 } } : s));
-    assert.equal((await call("PUT", "/api/admin/settings", { services: svc })).status, 200);
-    assert.match(await home(), /object-position:\s*80% 15%/, "service photo is framed as set");
-    assert.equal((await call("PUT", "/api/admin/settings", { services: orig.map((s, i) => (i === 0 ? { ...s, focus: { x: 150, y: 0, zoom: 1 } } : s)) })).status, 400, "x above 100 refused");
-  } finally {
-    await call("DELETE", `/api/admin/projects?id=${id}`);
-    await call("PUT", "/api/admin/settings", { services: orig });
-  }
-  assert.doesNotMatch(await home(), /object-position:\s*80% 15%/, "restored");
-});
