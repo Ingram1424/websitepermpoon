@@ -92,3 +92,13 @@ test("bootstrap admin password: weak values are refused only in production", asy
   assert.equal(bootstrapPasswordUsable(undefined, "development"), false);
   assert.equal(bootstrapPasswordUsable("", "production"), false);
 });
+
+test("sniffImage: recognises real image bytes and rejects fakes", async () => {
+  const { sniffImage } = await import("../src/common/image-type.js");
+  assert.equal(sniffImage(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0])), "jpg");
+  assert.equal(sniffImage(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])), "png");
+  assert.equal(sniffImage(Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 ")])), "webp");
+  assert.equal(sniffImage(Buffer.from("<?php echo 1; ?>")), null);
+  assert.equal(sniffImage(Buffer.from("GIF89a")), null);
+  assert.equal(sniffImage(Buffer.alloc(0)), null);
+});

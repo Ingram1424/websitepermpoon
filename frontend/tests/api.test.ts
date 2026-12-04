@@ -145,3 +145,24 @@ skip("logout ends the session", async () => {
   const r = await fetch(BASE + "/api/admin/projects", { headers: { cookie } });
   assert.equal(r.status, 401);
 });
+
+skip("security headers are sent on pages and the admin page is not indexable", async () => {
+  const home = await fetch(BASE + "/");
+  assert.equal(home.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(home.headers.get("x-frame-options"), "DENY");
+  assert.match(home.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+  assert.match(home.headers.get("content-security-policy") ?? "", /object-src 'none'/);
+  const admin = await fetch(BASE + "/admin");
+  assert.match(admin.headers.get("x-robots-tag") ?? "", /noindex/);
+});
+
+skip("a cross-site POST (CSRF) is refused before it reaches the backend", async () => {
+  const post = (origin: string) => fetch(BASE + "/api/admin/login", { method: "POST", headers: { "content-type": "application/json", origin, "x-forwarded-for": "10.77." + Math.floor(Math.random() * 250) + ".9" }, body: JSON.stringify({ password: "definitely-wrong" }) });
+  assert.equal((await post("https://evil.example")).status, 403);
+  assert.equal((await post(new URL(BASE).origin)).status, 401, "same-origin requests still reach the backend (wrong password -> 401)");
+});
+
+skip("password change refuses a new password shorter than 12 characters", async () => {
+  assert.equal((await call("POST", "/api/admin/login", { password: PASSWORD })).status, 200);
+  assert.equal((await call("POST", "/api/admin/password", { current: PASSWORD, next: "short-11-ch" })).status, 400);
+});

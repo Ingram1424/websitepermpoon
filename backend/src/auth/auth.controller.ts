@@ -7,7 +7,7 @@ import { AdminGuard } from "./admin.guard.js";
 import { clientIp, fail, ok } from "../common/http.js";
 import { db } from "../common/require-db.js";
 
-const passwordBody = z.object({ current: z.string(), next: z.string().min(8).max(100) });
+const passwordBody = z.object({ current: z.string(), next: z.string().min(12).max(100) });
 
 @Controller("api/admin")
 export class AuthController {

@@ -75,6 +75,7 @@ skip("upload: auth required, image types only", async () => {
   const fd = (type: string) => { const f = new FormData(); f.append("files", new Blob([new Uint8Array([1, 2, 3])], { type }), "x"); return f; };
   assert.equal((await fetch(BASE + "/api/admin/upload", { method: "POST", body: fd("image/png") })).status, 401);
   assert.equal((await fetch(BASE + "/api/admin/upload", { method: "POST", headers: { cookie }, body: fd("text/plain") })).status, 400);
+  assert.equal((await fetch(BASE + "/api/admin/upload", { method: "POST", headers: { cookie }, body: fd("image/png") })).status, 400, "declared as PNG but the bytes are not an image");
 });
 
 skip("login throttle: repeated wrong passwords from one address get 429 (other addresses unaffected)", async () => {

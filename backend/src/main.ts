@@ -8,6 +8,13 @@ import { ApiExceptionFilter } from "./common/api-exception.filter.js";
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ["error", "warn", "log"] });
   app.disable("x-powered-by");
+  app.use((req: { path: string }, res: { setHeader(k: string, v: string): void }, next: () => void) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    if (req.path.startsWith("/api/admin")) res.setHeader("Cache-Control", "no-store"); // never cache admin data or sessions
+    next();
+  });
   app.useGlobalFilters(new ApiExceptionFilter());
   app.enableShutdownHooks();
   const port = Number(process.env.PORT ?? 3001);
