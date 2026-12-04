@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // API checks against a RUNNING backend (npm run dev). Skipped when the server is not reachable.
-import { before, test } from "node:test";
+import { before, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:30420";
@@ -19,7 +19,7 @@ const call = async (method: string, url: string, body?: unknown, auth = true) =>
 };
 // the backend has no HTML page: what the public site would show is what /api/content returns
 const home = () => fetch(BASE + "/api/content").then((r) => r.text());
-const skip = (name: string, fn: () => Promise<void>) => test(name, async (t) => { if (!up) return t.skip("server not running"); await fn(); });
+const skip = (name: string, fn: (t: TestContext) => Promise<void>) => test(name, async (t) => { if (!up) return t.skip("server not running"); await fn(t); });
 
 
 skip("admin API needs login; wrong password rejected", async () => {
@@ -150,4 +150,39 @@ skip("logout ends the session", async () => {
   await call("POST", "/api/admin/logout");
   const r = await fetch(BASE + "/api/admin/projects", { headers: { cookie } });
   assert.equal(r.status, 401);
+});
+
+skip("password recovery: one-time e-mailed link (file outbox in dev), wrong/reused tokens refused, restores the password afterwards", async (t) => {
+  const { readdirSync, readFileSync, rmSync } = await import("node:fs");
+  const dir = ".data/outbox";
+  const files = () => { try { return readdirSync(dir).sort(); } catch { return [] as string[]; } };
+  const ip = `10.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 254) + 1}`;
+  const post = (url: string, body: unknown) => fetch(BASE + url, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify(body) });
+  const before = files();
+  const r = await post("/api/admin/recover/request", {});
+  assert.equal(r.status, 200);
+  const j = (await r.json()) as { success: boolean; message: string };
+  assert.ok(j.success && j.message, "always the same generic answer");
+  await new Promise((res) => setTimeout(res, 400));
+  const fresh = files().filter((f) => !before.includes(f));
+  if (!fresh.length) return t.skip("no recovery e-mail written (RECOVERY_EMAIL not configured or SMTP mode)");
+  const body = readFileSync(`${dir}/${fresh[fresh.length - 1]}`, "utf8");
+  rmSync(`${dir}/${fresh[fresh.length - 1]}`);
+  assert.match(body, /^To: .+@.+/m, "addressed to the configured recovery address only");
+  const token = body.match(/[?&]reset=([\w-]+)/)?.[1];
+  assert.ok(token && token.length >= 40, "link carries a long random token");
+  assert.equal((await post("/api/admin/recover/confirm", { token: "x".repeat(43), next: "a-very-long-new-password-1" })).status, 400, "wrong token");
+  assert.equal((await post("/api/admin/recover/confirm", { token, next: "short" })).status, 400, "weak new password");
+  const TEMP = "Temp-recovery-password-" + Date.now();
+  try {
+    assert.equal((await post("/api/admin/recover/confirm", { token, next: TEMP })).status, 200, "valid token sets the new password");
+    assert.equal((await post("/api/admin/recover/confirm", { token, next: TEMP + "x" })).status, 400, "token is single use");
+    assert.equal((await post("/api/admin/login", { password: PASSWORD })).status, 401, "old password no longer works");
+    assert.equal((await post("/api/admin/login", { password: TEMP })).status, 200, "new password works");
+  } finally {
+    cookie = "";
+    await call("POST", "/api/admin/login", { password: TEMP });
+    await call("POST", "/api/admin/password", { current: TEMP, next: PASSWORD }); // put the real password back
+  }
+  assert.equal((await post("/api/admin/login", { password: PASSWORD })).status, 200, "original password restored");
 });

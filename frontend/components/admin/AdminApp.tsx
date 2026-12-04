@@ -56,7 +56,7 @@ const Card = ({ title, hint, children, className = "" }: { title?: string; hint?
 );
 const inp = "field";
 
-export default function AdminApp({ initialAuthed, preview }: { initialAuthed: boolean; preview: boolean }) {
+export default function AdminApp({ initialAuthed, preview, resetToken = "" }: { initialAuthed: boolean; preview: boolean; resetToken?: string }) {
   const [authed, setAuthed] = useState(initialAuthed);
   const [tab, setTab] = useState<TabId>("home");
   const [menu, setMenu] = useState(false);
@@ -83,7 +83,7 @@ export default function AdminApp({ initialAuthed, preview }: { initialAuthed: bo
     return () => { on = false; };
   }, [authed, tab]);
 
-  if (!authed) return <Login onDone={() => setAuthed(true)} />;
+  if (!authed) return <Login onDone={() => setAuthed(true)} resetToken={resetToken} />;
   const badge = (id: TabId) => (id === "inquiries" ? counts.newInq : id === "reviews" ? counts.pending : 0);
   const go = (id: TabId) => { setTab(id); setMenu(false); window.scrollTo({ top: 0 }); };
 
@@ -136,8 +136,27 @@ export default function AdminApp({ initialAuthed, preview }: { initialAuthed: bo
   );
 }
 
-function Login({ onDone }: { onDone: () => void }) {
-  const [pw, setPw] = useState(""); const [err, setErr] = useState("");
+function Login({ onDone, resetToken }: { onDone: () => void; resetToken: string }) {
+  const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [note, setNote] = useState("");
+  const [mode, setMode] = useState<"login" | "reset">(resetToken ? "reset" : "login");
+  const [token, setToken] = useState(resetToken); const [pw2, setPw2] = useState(""); const [busy, setBusy] = useState(false);
+  const forgot = async () => {
+    setErr(""); setNote(""); setBusy(true);
+    const r = await api<{ message?: string }>("/api/admin/recover/request", "POST", {});
+    setBusy(false);
+    r.success ? setNote(r.message ?? "ส่งคำขอแล้ว") : setErr(r.error ?? "ส่งคำขอไม่สำเร็จ");
+  };
+  const reset = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr("");
+    if (pw.length < 12) return setErr("รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัว");
+    if (pw !== pw2) return setErr("รหัสผ่านสองช่องไม่ตรงกัน");
+    setBusy(true);
+    const r = await api("/api/admin/recover/confirm", "POST", { token, next: pw });
+    setBusy(false);
+    if (!r.success) return setErr(r.error ?? "ตั้งรหัสผ่านไม่สำเร็จ");
+    window.history.replaceState(null, "", "/admin");
+    setPw(""); setPw2(""); setToken(""); setMode("login"); setNote("ตั้งรหัสผ่านใหม่แล้ว เข้าสู่ระบบด้วยรหัสใหม่ได้เลย");
+  };
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       <div className="blueprint-fine relative hidden flex-col justify-between bg-ink p-12 text-white lg:flex">
@@ -146,17 +165,33 @@ function Login({ onDone }: { onDone: () => void }) {
         <p className="font-mono text-xs text-white/40">เฉพาะทีมงานเพิ่มพูน</p>
       </div>
       <div className="grid place-items-center p-6">
-        <form onSubmit={async (e) => { e.preventDefault(); const r = await api("/api/admin/login", "POST", { password: pw }); r.success ? onDone() : setErr(r.error ?? "เข้าสู่ระบบไม่สำเร็จ"); }} className="w-full max-w-sm">
-          <img src="/logo.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="mb-8 h-11 w-auto object-contain lg:hidden" />
-          <h2 className="font-display text-3xl font-black">เข้าสู่ระบบหลังบ้าน</h2>
-          <p className="mt-2 text-muted">กรอกรหัสผ่านของทีมงานเพื่อเข้าจัดการเว็บไซต์</p>
-          <div className="mt-8"><Field l="รหัสผ่าน"><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} className={inp} autoComplete="current-password" /></Field></div>
-          {err && <p className="mt-3 border-l-4 border-red-600 bg-red-50 p-3 text-sm font-semibold text-red-800">{err}</p>}
-          <button className="btn btn-accent mt-6 w-full">เข้าสู่ระบบ</button>
-          {/* hard navigation on purpose: the public page must be fetched fresh after admin edits */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/" className="mt-5 block text-center text-sm font-semibold text-muted transition hover:text-accent">กลับหน้าเว็บไซต์</a>
-        </form>
+        {mode === "login" ? (
+          <form onSubmit={async (e) => { e.preventDefault(); setNote(""); const r = await api("/api/admin/login", "POST", { password: pw }); r.success ? onDone() : setErr(r.error ?? "เข้าสู่ระบบไม่สำเร็จ"); }} className="w-full max-w-sm">
+            <img src="/logo.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="mb-8 h-11 w-auto object-contain lg:hidden" />
+            <h2 className="font-display text-3xl font-black">เข้าสู่ระบบหลังบ้าน</h2>
+            <p className="mt-2 text-muted">กรอกรหัสผ่านของทีมงานเพื่อเข้าจัดการเว็บไซต์</p>
+            <div className="mt-8"><Field l="รหัสผ่าน"><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} className={inp} autoComplete="current-password" /></Field></div>
+            {err && <p className="mt-3 border-l-4 border-red-600 bg-red-50 p-3 text-sm font-semibold text-red-800">{err}</p>}
+            {note && <p className="mt-3 border-l-4 border-emerald-600 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{note}</p>}
+            <button className="btn btn-accent mt-6 w-full">เข้าสู่ระบบ</button>
+            <button type="button" onClick={forgot} disabled={busy} className="mt-4 block w-full text-center text-sm font-semibold text-muted transition hover:text-accent disabled:opacity-60">{busy ? "กำลังส่งคำขอ…" : "ลืมรหัสผ่าน?"}</button>
+            {/* hard navigation on purpose: the public page must be fetched fresh after admin edits */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+            <a href="/" className="mt-3 block text-center text-sm font-semibold text-muted transition hover:text-accent">กลับหน้าเว็บไซต์</a>
+          </form>
+        ) : (
+          <form onSubmit={reset} className="w-full max-w-sm">
+            <h2 className="font-display text-3xl font-black">ตั้งรหัสผ่านใหม่</h2>
+            <p className="mt-2 text-muted">รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัวอักษร ลิงก์นี้ใช้ได้ครั้งเดียว</p>
+            <div className="mt-8 space-y-4">
+              <Field l="รหัสผ่านใหม่"><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} className={inp} autoComplete="new-password" /></Field>
+              <Field l="พิมพ์รหัสผ่านใหม่อีกครั้ง"><input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} className={inp} autoComplete="new-password" /></Field>
+            </div>
+            {err && <p className="mt-3 border-l-4 border-red-600 bg-red-50 p-3 text-sm font-semibold text-red-800">{err}</p>}
+            <button disabled={busy} className="btn btn-accent mt-6 w-full disabled:opacity-60">{busy ? "กำลังบันทึก…" : "ตั้งรหัสผ่านใหม่"}</button>
+            <button type="button" onClick={() => { window.history.replaceState(null, "", "/admin"); setMode("login"); setErr(""); }} className="mt-4 block w-full text-center text-sm font-semibold text-muted transition hover:text-accent">กลับไปหน้าเข้าสู่ระบบ</button>
+          </form>
+        )}
       </div>
     </div>
   );

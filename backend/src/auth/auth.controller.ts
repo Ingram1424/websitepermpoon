@@ -4,10 +4,12 @@ import { z } from "zod";
 import { prisma } from "../db/db.js";
 import { clearFails, changePassword, endSession, isAdmin, recordFail, revokeSessions, startSession, throttled, verifyPassword } from "./auth.js";
 import { AdminGuard } from "./admin.guard.js";
-import { clientIp, fail, ok } from "../common/http.js";
+import { clientIp, fail, ok, tooMany } from "../common/http.js";
 import { notifySecurity } from "../common/notify.js";
+import { confirmRecovery, requestRecovery } from "./recovery.js";
 import { db } from "../common/require-db.js";
 
+const recoverBody = z.object({ token: z.string().min(20).max(100), next: z.string().min(12).max(100) });
 const passwordBody = z.object({ current: z.string(), next: z.string().min(12).max(100) });
 
 @Controller("api/admin")
@@ -31,6 +33,28 @@ export class AuthController {
     clearFails(ip);
     startSession(res);
     void notifySecurity(`มีการเข้าสู่ระบบหลังบ้านสำเร็จ (ที่อยู่ ${ip}) ถ้าไม่ใช่คุณ ให้เปลี่ยนรหัสผ่านทันที`);
+    return ok();
+  }
+
+  /** "Forgot password": always answers the same way, whether or not an e-mail was actually sent. */
+  @Post("recover/request")
+  @HttpCode(200)
+  async recoverRequest(@Req() req: Request) {
+    db();
+    if (tooMany(req, "recover-req", 3, 60 * 60_000)) fail("ขอบ่อยเกินไป กรุณาลองใหม่ภายหลัง", 429);
+    await requestRecovery();
+    return ok({ message: "ถ้าระบบตั้งค่าอีเมลกู้รหัสไว้ จะส่งลิงก์ตั้งรหัสผ่านใหม่ไปให้ (ใช้ได้ 15 นาที)" });
+  }
+
+  @Post("recover/confirm")
+  @HttpCode(200)
+  async recoverConfirm(@Req() req: Request, @Body() body: unknown) {
+    db();
+    if (tooMany(req, "recover-confirm", 10, 15 * 60_000)) fail("ลองผิดหลายครั้ง กรุณารอสักครู่", 429);
+    const p = recoverBody.safeParse(body);
+    if (!p.success) fail("ข้อมูลไม่ถูกต้อง (รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัว)");
+    if (!(await confirmRecovery(p.data!.token, p.data!.next))) fail("ลิงก์ไม่ถูกต้องหรือหมดอายุแล้ว", 400);
+    void notifySecurity("รหัสผ่านหลังบ้านถูกตั้งใหม่ผ่านอีเมลกู้รหัส ถ้าไม่ใช่คุณ ให้ติดต่อผู้ดูแลทันที");
     return ok();
   }
 
