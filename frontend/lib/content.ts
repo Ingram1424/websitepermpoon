@@ -12,7 +12,8 @@ export type Hero = {
   stats: { label: string; value: string; caption: string }[];
 };
 
-export type Service = { title: string; desc: string; points: string[] };
+/** `image`: key of a photo the admin uploaded for this service (served at /media/<key>); empty = built-in photo for the topic. */
+export type Service = { title: string; desc: string; points: string[]; image?: string };
 
 /** Page content the admin edits (backend: GET /api/content -> content). Nothing of it is kept in this code. */
 export type PageContent = {

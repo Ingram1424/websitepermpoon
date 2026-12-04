@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Hero, PageContent, Service, Site } from "@/lib/content";
 import { CountUp, HeroDepth, Reveal } from "./Motion";
 import AreaExplorer from "./AreaExplorer";
-import { serviceImage, stepImage } from "@/lib/photos";
+import { photoOfService, stepImage } from "@/lib/photos";
 import { lineHref } from "@/lib/contact";
 import CallLink from "./CallLink";
 
@@ -95,7 +95,7 @@ export function ServicesSection({ services, steps }: { services: Service[]; step
             <Reveal key={s.title} delay={(i % 3) * 60}>
               <article className="group relative grid gap-4 border-b border-line px-3 py-7 transition-colors duration-300 hover:bg-panel2/70 lg:grid-cols-12 lg:items-center lg:gap-6 lg:px-6 lg:py-8">
                 <span className="absolute inset-y-0 left-0 w-1 origin-top scale-y-0 bg-accent transition-transform duration-300 group-hover:scale-y-100" />
-                <div className="sheet relative overflow-hidden lg:col-span-3"><img src={serviceImage(s.title, i)} alt="" loading="lazy" className="aspect-[16/11] w-full object-cover transition duration-500 group-hover:scale-105 sm:aspect-[4/3] lg:aspect-[4/5]" /><span aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink/40 via-accent/10 to-transparent transition-opacity duration-500 group-hover:opacity-30" /></div>
+                <div className="sheet relative overflow-hidden lg:col-span-3"><img src={photoOfService(s, i)} alt="" loading="lazy" className="aspect-[16/11] w-full object-cover transition duration-500 group-hover:scale-105 sm:aspect-[4/3] lg:aspect-[4/5]" /><span aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink/40 via-accent/10 to-transparent transition-opacity duration-500 group-hover:opacity-30" /></div>
                 <div className="lg:col-span-4">
                   <h3 className="font-display text-lg font-extrabold sm:text-xl lg:text-2xl">{s.title}</h3>
                   <p className="mt-3 text-muted">{s.desc}</p>

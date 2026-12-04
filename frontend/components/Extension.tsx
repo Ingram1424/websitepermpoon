@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import type { Service } from "@/lib/content";
 import { Reveal } from "./Motion";
-import { serviceImage } from "@/lib/photos";
+import { photoOfService } from "@/lib/photos";
 
 type Mode = "floor" | "rear" | "mep";
 
@@ -111,7 +111,7 @@ export default function ExtensionStudio({ services = [] }: { services?: Service[
             ))}
           </div>
           <div key={cur.id} className="ext-panel mt-6">
-            <div className="sheet mb-5 overflow-hidden"><img src={serviceImage(cur.s.title, 0)} alt="" className="aspect-[16/9] w-full object-cover" /></div>
+            <div className="sheet mb-5 overflow-hidden"><img src={photoOfService(cur.s, 0)} alt="" className="aspect-[16/9] w-full object-cover" /></div>
             <h3 className="font-display text-xl font-black leading-snug sm:text-2xl">{cur.s.title}</h3>
             <p className="mt-3 text-muted">{cur.s.desc}</p>
             <ul className="mt-5 space-y-3">{cur.s.points.map((p) => <li key={p} className="border-l-[3px] border-accent bg-bg py-2.5 pl-4 pr-3 text-sm font-semibold">{p}</li>)}</ul>

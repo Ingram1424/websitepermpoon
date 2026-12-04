@@ -138,7 +138,10 @@ const content = z.object({
   heroBullets: z.array(z.string().min(1).max(120)).max(6),
   topBar: z.array(z.string().min(1).max(160)).max(4),
 });
-const services = z.array(z.object({ title: z.string().min(1).max(160), desc: z.string().max(600), points: z.array(z.string().max(160)).max(6) })).max(12);
+const services = z.array(z.object({
+  title: z.string().trim().min(1).max(160), desc: z.string().max(600), points: z.array(z.string().max(160)).max(6),
+  image: z.string().regex(/^u-[0-9a-f-]{36}\.(jpg|png|webp)$/).optional().or(z.literal("")), // only keys our own upload endpoint issued
+})).min(1).max(12);
 
 @Controller("api/admin/settings")
 @UseGuards(AdminGuard)
@@ -152,7 +155,13 @@ export class SettingsController {
     if (!b || typeof b !== "object") fail("invalid");
     if (b!.site) await setSetting("site", parse(site, b!.site, "ข้อมูลติดต่อ/เรทราคาไม่ถูกต้อง"));
     if (b!.hero) await setSetting("hero", parse(hero, b!.hero, "เนื้อหาหน้าแรกไม่ถูกต้อง"));
-    if (b!.services) await setSetting("services", parse(services, b!.services, "บริการไม่ถูกต้อง"));
+    if (b!.services) {
+      const next = parse(services, b!.services, "บริการไม่ถูกต้อง");
+      const old = await getServices();
+      await setSetting("services", next.map((x) => (x.image ? x : { title: x.title, desc: x.desc, points: x.points })));
+      const keep = new Set(next.map((x) => x.image).filter(Boolean));
+      for (const x of old) if (x.image && !keep.has(x.image)) await deleteImage(x.image); // photo replaced or service removed: drop the file
+    }
     if (b!.content) await setSetting("content", parse(content, b!.content, "เนื้อหาเว็บไซต์ไม่ถูกต้อง"));
     return ok();
   }

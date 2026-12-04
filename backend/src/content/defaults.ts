@@ -33,7 +33,8 @@ export const defaultHero: Hero = {
   ],
 };
 
-export type Service = { title: string; desc: string; points: string[] };
+/** `image` is the key of a photo the admin uploaded for this service; empty = the site's built-in photo for that topic. */
+export type Service = { title: string; desc: string; points: string[]; image?: string };
 export const defaultServices: Service[] = [
   { title: "รับเหมาก่อสร้างบ้านและอาคาร", desc: "สร้างบ้านเดี่ยว ทาวน์โฮม อาคารพาณิชย์ และโกดังเก็บสินค้า ออกแบบตามหลักวิศวกรรมพร้อมยื่นขออนุญาตก่อสร้างครบวงจร", points: ["งานโครงสร้าง คสล. / โครงสร้างเหล็ก", "สถาปัตย์ 2D / 3D Perspective"] },
   { title: "รีโนเวทบ้าน คอนโด ทาวน์โฮม", desc: "ปรับปรุงบ้านเก่าให้สวยทันสมัย ปรับแปลน รื้อถอน เสริมโครงสร้าง และแก้ปัญหาน้ำรั่วซึมทรุดร้าวอย่างถาวร", points: ["รื้อถอนและเสริมกำลังโครงสร้าง", "ปูกระเบื้อง ทาสี เปลี่ยนระบบไฟประปา"] },

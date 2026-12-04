@@ -228,3 +228,32 @@ skip("page content (about / steps / faq / areas / map / top bar) is stored in th
   }
   assert.equal((await call("GET", "/api/content", undefined, false)).json.content.about.title, orig.about.title, "restored");
 });
+
+skip("services: admin can add a service with its own photo, replace/remove it (file is cleaned up), and bad input is refused", async () => {
+  const sharp = (await import("sharp")).default;
+  assert.equal((await call("POST", "/api/admin/login", { password: PASSWORD })).status, 200);
+  const orig = (await call("GET", "/api/admin/settings")).json.services as any[];
+  assert.ok(orig.length > 0);
+  const photo = await sharp({ create: { width: 900, height: 600, channels: 3, background: { r: 80, g: 160, b: 90 } } }).jpeg().toBuffer();
+  const up = async () => { const f = new FormData(); f.append("files", new Blob([new Uint8Array(photo)], { type: "image/jpeg" }), "s.jpg"); const r = await fetch(BASE + "/api/admin/upload", { method: "POST", headers: { cookie }, body: f }); return ((await r.json()) as { keys: string[] }).keys[0]; };
+  const mark = "TEST-SERVICE-" + Date.now();
+  let k1 = "", k2 = "";
+  try {
+    assert.equal((await call("PUT", "/api/admin/settings", { services: [] })).status, 400, "at least one service");
+    assert.equal((await call("PUT", "/api/admin/settings", { services: [{ title: "", desc: "", points: [] }] })).status, 400, "title required");
+    assert.equal((await call("PUT", "/api/admin/settings", { services: [{ title: "x", desc: "", points: [], image: "../../etc/passwd" }] })).status, 400, "image must be a key issued by the upload endpoint");
+    k1 = await up();
+    assert.equal((await call("PUT", "/api/admin/settings", { services: [...orig, { title: mark, desc: "d", points: ["a", "b"], image: k1 }] })).status, 200);
+    const pub = (await call("GET", "/api/content", undefined, false)).json.services as any[];
+    assert.equal(pub.length, orig.length + 1); assert.equal(pub.at(-1).title, mark); assert.equal(pub.at(-1).image, k1);
+    assert.equal((await fetch(BASE + "/api/media/" + k1)).status, 200);
+    k2 = await up(); // replace the photo: the old file must go
+    assert.equal((await call("PUT", "/api/admin/settings", { services: [...orig, { title: mark, desc: "d", points: [], image: k2 }] })).status, 200);
+    assert.equal((await fetch(BASE + "/api/media/" + k1)).status, 404, "replaced photo removed");
+    assert.equal((await fetch(BASE + "/api/media/" + k2)).status, 200);
+  } finally {
+    await call("PUT", "/api/admin/settings", { services: orig }); // removes the test service and its photo
+  }
+  if (k2) assert.equal((await fetch(BASE + "/api/media/" + k2)).status, 404, "removed service's photo deleted");
+  assert.deepEqual((await call("GET", "/api/content", undefined, false)).json.services, orig, "restored");
+});

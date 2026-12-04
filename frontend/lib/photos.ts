@@ -29,3 +29,6 @@ export const categoryImage = (key: string) => (CATEGORY[key] ? url(CATEGORY[key]
 /** Smaller copy (800px wide) of the four category photos, for portfolio cards; the detail window keeps the full-size file. */
 const CARD_THUMBS = new Set(Object.values(CATEGORY).map(url));
 export const cardThumb = (src: string) => (CARD_THUMBS.has(src) ? src.replace("/photos/", "/photos/card/") : src);
+
+/** Photo of a service: the one the admin uploaded, else the built-in photo that matches its title. */
+export const photoOfService = (s: { title: string; image?: string }, index: number) => (s.image ? `/media/${s.image}` : serviceImage(s.title, index));

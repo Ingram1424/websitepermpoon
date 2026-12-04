@@ -206,3 +206,24 @@ skip("admin edits to page content show on the website pages (about, faq, steps, 
   }
   assert.ok(!(await home()).includes(m), "restored");
 });
+
+skip("a service added in the admin (with its own photo) appears on the home page, and disappears again when removed", async () => {
+  const sharp = (await import("sharp")).default;
+  assert.equal((await call("POST", "/api/admin/login", { password: PASSWORD })).status, 200);
+  const orig = (await call("GET", "/api/admin/settings")).json.services as any[];
+  const photo = await sharp({ create: { width: 800, height: 500, channels: 3, background: { r: 200, g: 100, b: 20 } } }).jpeg().toBuffer();
+  const f = new FormData(); f.append("files", new Blob([new Uint8Array(photo)], { type: "image/jpeg" }), "s.jpg");
+  const key = ((await (await fetch(BASE + "/api/admin/upload", { method: "POST", headers: { cookie }, body: f })).json()) as { keys: string[] }).keys[0];
+  const title = "บริการทดสอบ " + Date.now().toString().slice(-6);
+  try {
+    assert.equal((await call("PUT", "/api/admin/settings", { services: [...orig, { title, desc: "คำอธิบายทดสอบ", points: ["จุดเด่นทดสอบ"], image: key }] })).status, 200);
+    const h = await home();
+    assert.ok(h.includes(title) && h.includes("คำอธิบายทดสอบ") && h.includes("จุดเด่นทดสอบ"), "text shows");
+    assert.ok(h.includes("/media/" + key), "the uploaded photo is used for that service");
+    assert.equal((await fetch(BASE + "/media/" + key)).status, 200, "photo is served through the web app");
+  } finally {
+    await call("PUT", "/api/admin/settings", { services: orig });
+  }
+  assert.ok(!(await home()).includes(title), "removed again");
+  assert.equal((await fetch(BASE + "/media/" + key)).status, 404, "its photo is deleted too");
+});

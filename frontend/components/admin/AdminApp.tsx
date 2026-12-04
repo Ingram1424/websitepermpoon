@@ -2,10 +2,11 @@
 import { StarPicker, Stars } from "@/components/Stars";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Hero, PageContent, Service, Site } from "@/lib/content";
+import { photoOfService } from "@/lib/photos";
 import type { ProjectDTO, ReviewDTO } from "@/lib/data";
 
 type Inquiry = { id: string; name: string; phone: string; lineId: string | null; service: string; location: string; details: string | null; status: string; createdAt: string };
-type TabId = "home" | "inquiries" | "projects" | "reviews" | "hero" | "site" | "content" | "security";
+type TabId = "home" | "inquiries" | "projects" | "reviews" | "hero" | "services" | "site" | "content" | "security";
 type Say = (ok: boolean, t: string) => void;
 
 const NAV: { group: string; items: { id: TabId; label: string; hint: string }[] }[] = [
@@ -16,7 +17,8 @@ const NAV: { group: string; items: { id: TabId; label: string; hint: string }[] 
   ] },
   { group: "เนื้อหาบนเว็บ", items: [
     { id: "projects", label: "ผลงาน", hint: "เพิ่ม แก้ไข ลบผลงาน" },
-    { id: "hero", label: "หน้าแรก & บริการ", hint: "พาดหัว ตัวเลข การ์ดบริการ" },
+    { id: "hero", label: "หน้าแรก", hint: "พาดหัว ตัวเลขความน่าเชื่อถือ" },
+    { id: "services", label: "บริการ", hint: "เพิ่ม แก้ไข ลบบริการ รูปภาพ และรายละเอียด" },
     { id: "content", label: "เนื้อหาเว็บไซต์", hint: "เกี่ยวกับเรา ขั้นตอน การันตี คำถามที่พบบ่อย พื้นที่บริการ แผนที่" },
     { id: "site", label: "ข้อมูลติดต่อ & ราคา", hint: "เบอร์โทร LINE เรทประเมินราคา" },
   ] },
@@ -157,6 +159,7 @@ export default function AdminApp({ initialAuthed, preview, resetToken = "" }: { 
           {tab === "reviews" && <Reviews say={say} />}
           {tab === "site" && <SiteForm say={say} />}
           {tab === "hero" && <HeroForm say={say} />}
+          {tab === "services" && <ServicesForm say={say} />}
           {tab === "content" && <ContentForm say={say} />}
           {tab === "security" && <Security say={say} />}
         </main>
@@ -436,12 +439,11 @@ function SiteForm({ say }: { say: Say }) {
 
 function HeroForm({ say }: { say: Say }) {
   const { d, setD, save } = useSettings(say);
-  const [stHero, runHero] = useSaveState(); const [stSv, runSv] = useSaveState();
+  const [stHero, runHero] = useSaveState();
   if (!d) return <p className="text-muted">กำลังโหลด...</p>;
-  const h = d.hero; const sv = d.services;
+  const h = d.hero;
   const setLine = (i: number, v: string) => { const l = [...h.lines] as Hero["lines"]; l[i] = v; setD({ ...d, hero: { ...h, lines: l } }); };
   const setStat = (i: number, k: "label" | "value" | "caption", v: string) => setD({ ...d, hero: { ...h, stats: h.stats.map((x, j) => j === i ? { ...x, [k]: v } : x) } });
-  const setSv = (i: number, p: Partial<Service>) => setD({ ...d, services: sv.map((x, j) => j === i ? { ...x, ...p } : x) });
   return (
     <div className="max-w-4xl space-y-10">
       <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); runHero(() => save({ hero: h })); }}>
@@ -461,19 +463,6 @@ function HeroForm({ say }: { say: Say }) {
             </div>))}</div>
         </Card>
         <SaveButton label="บันทึกหน้าแรก" st={stHero} />
-      </form>
-      <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); runSv(() => save({ services: sv.map((x) => ({ ...x, points: x.points.filter((t) => t.trim()) })) })); }}>
-        <Card title="รายการบริการ" hint="แสดงเป็นตารางขอบเขตงานบนหน้าเว็บ จุดเด่นพิมพ์บรรทัดละข้อ">
-          <div className="space-y-4">{sv.map((s, i) => (
-            <div key={i} className="space-y-3 border border-line p-4">
-              <p className="font-mono text-xs font-bold text-accent2">บริการที่ {String(i + 1).padStart(2, "0")}</p>
-              <Field l="ชื่อบริการ"><input className={inp} value={s.title} onChange={(e) => setSv(i, { title: e.target.value })} /></Field>
-              <Field l="คำอธิบาย"><textarea rows={3} className={inp} value={s.desc} onChange={(e) => setSv(i, { desc: e.target.value })} /></Field>
-              <Field l="จุดเด่น" hint="บรรทัดละข้อ"><textarea rows={3} className={inp} value={s.points.join("\n")} onChange={(e) => setSv(i, { points: e.target.value.split("\n") })} /></Field>
-              <div className="flex gap-2"><button type="button" disabled={!i} onClick={() => { const a = [...sv]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; setD({ ...d, services: a }); }} className={`${btnSm} btn-ghost disabled:opacity-30`}>เลื่อนขึ้น</button><button type="button" className={btnDanger} onClick={() => setD({ ...d, services: sv.filter((_, j) => j !== i) })}>ลบบริการนี้</button></div>
-            </div>))}</div>
-        </Card>
-        <div className="flex gap-3"><button type="button" className="btn btn-ghost" onClick={() => setD({ ...d, services: [...sv, { title: "บริการใหม่", desc: "", points: [] }] })}>เพิ่มบริการ</button><SaveButton label="บันทึกบริการ" st={stSv} /></div>
       </form>
     </div>
   );
@@ -581,6 +570,67 @@ function ContentForm({ say }: { say: Say }) {
         </div>
       </Card>
       <SaveButton label="บันทึกเนื้อหา" st={st} />
+    </form>
+  );
+}
+
+const MAX_SERVICES = 12;
+function ServicesForm({ say }: { say: Say }) {
+  const { d, setD, save } = useSettings(say);
+  const [st, run] = useSaveState();
+  const [busy, setBusy] = useState(-1);
+  if (!d) return <p className="text-muted">กำลังโหลด...</p>;
+  const sv = d.services;
+  const put = (i: number, p: Partial<Service>) => setD({ ...d, services: sv.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  const move = (i: number, to: number) => { const a = [...sv]; [a[i], a[to]] = [a[to], a[i]]; setD({ ...d, services: a }); };
+  const upload = async (i: number, files: FileList | null) => {
+    if (!files?.length) return; setBusy(i);
+    const fd = new FormData(); fd.append("files", files[0]);
+    const r = await api<{ keys: string[] }>("/api/admin/upload", "POST", fd); setBusy(-1);
+    r.success ? put(i, { image: r.keys[0] }) : say(false, r.error ?? "อัปโหลดรูปไม่สำเร็จ");
+  };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    run(() => save({ services: sv.map((x) => ({ ...x, title: x.title.trim(), points: x.points.map((t) => t.trim()).filter(Boolean) })) }));
+  };
+  return (
+    <form className="max-w-4xl space-y-6" onSubmit={submit}>
+      <p className="text-muted">บริการที่แสดงบนหน้าแรก เพิ่มได้สูงสุด {MAX_SERVICES} รายการ เปลี่ยนรูป แก้ข้อความ เลื่อนลำดับ หรือลบได้ แล้วกดปุ่ม บันทึกบริการ ที่ท้ายหน้า</p>
+      {sv.map((s, i) => (
+        <Card key={i} title={`บริการที่ ${i + 1}${s.title ? ` — ${s.title}` : ""}`}>
+          <div className="grid gap-6 md:grid-cols-[240px_1fr]">
+            <div>
+              <div className="relative aspect-[4/3] overflow-hidden border border-line bg-panel2">
+                <img src={photoOfService(s, i)} alt={s.title ? `รูปบริการ ${s.title}` : "รูปบริการ"} className="h-full w-full object-cover" />
+                {busy === i && <div className="absolute inset-0 grid place-items-center bg-white/70 text-sm font-bold">กำลังอัปโหลด...</div>}
+              </div>
+              <p className="mt-2 text-xs text-muted">{s.image ? "รูปที่คุณอัปโหลด" : "รูปเริ่มต้นของระบบ (ยังไม่ได้อัปโหลดรูปเอง)"}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <label className={`${btnSm} btn-ghost cursor-pointer`}>
+                  {s.image ? "เปลี่ยนรูป" : "อัปโหลดรูป"}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy === i} onChange={(e) => { upload(i, e.target.files); e.target.value = ""; }} />
+                </label>
+                {s.image && <button type="button" className={btnDanger} onClick={() => put(i, { image: "" })}>ใช้รูปเริ่มต้น</button>}
+              </div>
+              <p className="mt-2 text-xs text-muted">JPG / PNG / WebP ไม่เกิน 6 MB ระบบย่อรูปให้อัตโนมัติ</p>
+            </div>
+            <div className="space-y-4">
+              <Field l="ชื่อบริการ"><input required className={inp} value={s.title} onChange={(e) => put(i, { title: e.target.value })} /></Field>
+              <Field l="คำอธิบาย"><textarea rows={3} className={inp} value={s.desc} onChange={(e) => put(i, { desc: e.target.value })} /></Field>
+              <Field l="จุดเด่น" hint="บรรทัดละข้อ (สูงสุด 6 ข้อ)"><textarea rows={4} className={inp} value={s.points.join("\n")} onChange={(e) => put(i, { points: e.target.value.split("\n") })} /></Field>
+            </div>
+          </div>
+          <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
+            <button type="button" disabled={!i} onClick={() => move(i, i - 1)} className={`${btnSm} btn-ghost disabled:opacity-30`}>เลื่อนขึ้น</button>
+            <button type="button" disabled={i === sv.length - 1} onClick={() => move(i, i + 1)} className={`${btnSm} btn-ghost disabled:opacity-30`}>เลื่อนลง</button>
+            <button type="button" disabled={sv.length <= 1} className={`${btnDanger} disabled:opacity-30`} onClick={() => { if (confirm(`ลบบริการ "${s.title || i + 1}"?`)) setD({ ...d, services: sv.filter((_, j) => j !== i) }); }}>ลบบริการนี้</button>
+          </div>
+        </Card>
+      ))}
+      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-line bg-white/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:px-5 lg:-mx-8 lg:px-8">
+        <button type="button" disabled={sv.length >= MAX_SERVICES} className="btn btn-ghost disabled:opacity-40" onClick={() => setD({ ...d, services: [...sv, { title: "", desc: "", points: [] }] })}>เพิ่มบริการ</button>
+        <SaveButton label="บันทึกบริการ" st={st} />
+      </div>
     </form>
   );
 }
