@@ -15,6 +15,7 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/prisma.config.ts ./
 COPY --from=build /app/seed ./seed
+RUN mkdir -p /app/.uploads && chown -R node:node /app/.uploads
 USER node
 EXPOSE 3001
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
