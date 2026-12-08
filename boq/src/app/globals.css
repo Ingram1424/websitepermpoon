@@ -1,0 +1,131 @@
+@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap');
+
+/* TH Sarabun PSK (ฟอนต์ฟรีของ SIPA) — โหลดจากเครื่องผู้ใช้ก่อน แล้วค่อยใช้ไฟล์ใน /public/fonts
+   วางไฟล์: THSarabunPSK.ttf, THSarabunPSK-Bold.ttf, THSarabunPSK-Italic.ttf, THSarabunPSK-BoldItalic.ttf
+   ถ้ายังไม่มีไฟล์ จะ fallback เป็น Sarabun */
+@font-face { font-family: 'TH Sarabun PSK'; font-weight: 400; font-style: normal; font-display: swap;
+  src: local('TH Sarabun PSK'), local('THSarabunPSK'), url('/fonts/THSarabunPSK.ttf') format('truetype'); }
+@font-face { font-family: 'TH Sarabun PSK'; font-weight: 700; font-style: normal; font-display: swap;
+  src: local('TH Sarabun PSK Bold'), local('THSarabunPSK-Bold'), url('/fonts/THSarabunPSK-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'TH Sarabun PSK'; font-weight: 400; font-style: italic; font-display: swap;
+  src: local('TH Sarabun PSK Italic'), local('THSarabunPSK-Italic'), url('/fonts/THSarabunPSK-Italic.ttf') format('truetype'); }
+@font-face { font-family: 'TH Sarabun PSK'; font-weight: 700; font-style: italic; font-display: swap;
+  src: local('TH Sarabun PSK Bold Italic'), local('THSarabunPSK-BoldItalic'), url('/fonts/THSarabunPSK-BoldItalic.ttf') format('truetype'); }
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-main: 'TH Sarabun PSK', 'Sarabun', sans-serif;
+}
+
+body {
+  font-family: var(--font-main);
+  font-size: 18px; /* TH Sarabun PSK ตัวเล็กกว่าฟอนต์ทั่วไป จึงขยายฐานขึ้น */
+  color: #1e293b;
+  background-color: #f8fafc;
+}
+
+/* Always-visible horizontal scrollbar (even on macOS when system hides scrollbars) */
+.always-scrollbar::-webkit-scrollbar {
+  height: 10px;
+  width: 10px;
+}
+
+.always-scrollbar::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 9999px;
+}
+
+.always-scrollbar::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 9999px;
+  border: 2px solid #f1f5f9;
+}
+
+.always-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Print specific rules for high quality PDF output */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  *, *:before, *:after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+
+  html, body {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    font-family: 'TH Sarabun PSK', 'Sarabun', sans-serif !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    margin: 0 auto !important;
+    padding: 10mm 12mm !important;
+    width: 210mm !important;
+    max-width: 100% !important;
+    min-height: 297mm !important;
+    box-sizing: border-box !important;
+  }
+
+  .print-break-page {
+    page-break-before: always !important;
+    break-before: page !important;
+  }
+
+  table {
+    page-break-inside: auto;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  th, td {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tfoot {
+    display: table-footer-group;
+  }
+}
