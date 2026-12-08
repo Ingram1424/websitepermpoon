@@ -9,7 +9,7 @@ const s3 = process.env.S3_ENDPOINT && bucket
       region: process.env.S3_REGION || "us-east-1",
       forcePathStyle: true,
       credentials: {
-        // the platform (`tw env`) provides S3_ACCESS_KEY / S3_SECRET_KEY (and AWS_*); the *_ID / *_ACCESS_KEY names stay as aliases
+        // accepts S3_ACCESS_KEY / S3_SECRET_KEY (and AWS_*); the *_ID / *_ACCESS_KEY names stay as aliases
         accessKeyId: process.env.S3_ACCESS_KEY ?? process.env.S3_ACCESS_KEY_ID ?? process.env.AWS_ACCESS_KEY_ID ?? "",
         secretAccessKey: process.env.S3_SECRET_KEY ?? process.env.S3_SECRET_ACCESS_KEY ?? process.env.AWS_SECRET_ACCESS_KEY ?? "",
       },

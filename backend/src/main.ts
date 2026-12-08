@@ -5,9 +5,11 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module.js";
 import { ApiExceptionFilter } from "./common/api-exception.filter.js";
 import { tooMany } from "./common/http.js";
+import { ensureSeeded } from "./db/auto-seed.js";
 import type { Request, Response } from "express";
 
 async function bootstrap() {
+  await ensureSeeded();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ["error", "warn", "log"] });
   app.disable("x-powered-by");
   app.use((req: Request, res: Response, next: () => void) => {
