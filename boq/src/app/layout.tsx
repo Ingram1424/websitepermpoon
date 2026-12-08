@@ -4,8 +4,10 @@ import { AuthProvider } from '@/context/AuthContext';
 import { Sidebar } from '@/components/Sidebar';
 
 export const metadata: Metadata = {
-  title: 'ระบบจัดทำใบเสนอราคาและ BOQ (Quotation & BOQ Management)',
-  description: 'ระบบจัดทำใบเสนอราคาและ Bill of Quantities ศูนย์กลางสำหรับองค์กรวิศวกรรมและรับเหมาก่อสร้าง',
+  title: 'ระบบใบเสนอราคาและ BOQ | เพิ่มพูน คอนทรัคชั่น',
+  description: 'ระบบภายในสำหรับจัดทำใบเสนอราคาและ Bill of Quantities',
+  // ระบบภายใน: ห้ามให้ search engine เก็บ
+  robots: { index: false, follow: false, nocache: true },
 };
 
 export const viewport: Viewport = {

@@ -1,8 +1,22 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { prisma, CI } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
+
+/** Case-insensitive exact name lookup that behaves the same on Postgres and local SQLite. */
+async function findCustomerByName(name: string, excludeId?: string) {
+  if (process.env.DB_PROVIDER !== 'sqlite') {
+    return prisma.customer.findFirst({
+      where: { name: { equals: name, ...CI }, ...(excludeId ? { NOT: { id: excludeId } } : {}) },
+    });
+  }
+  const candidates = await prisma.customer.findMany({
+    where: { name: { contains: name }, ...(excludeId ? { NOT: { id: excludeId } } : {}) },
+  });
+  return candidates.find((c) => c.name.toLowerCase() === name.toLowerCase()) ?? null;
+}
+
 
 export async function GET(request: Request) {
   try {
@@ -54,14 +68,7 @@ export async function POST(request: Request) {
     }
 
     const trimmedName = name.trim();
-    const existingName = await prisma.customer.findFirst({
-      where: {
-        name: {
-          equals: trimmedName,
-          mode: 'insensitive',
-        },
-      },
-    });
+    const existingName = await findCustomerByName(trimmedName);
     if (existingName) {
       return NextResponse.json(
         { error: `มีรายชื่อลูกค้า "${trimmedName}" ในระบบแล้ว (รหัส: ${existingName.code})` },
@@ -113,15 +120,7 @@ export async function PUT(request: Request) {
     }
 
     const trimmedName = name.trim();
-    const existingName = await prisma.customer.findFirst({
-      where: {
-        name: {
-          equals: trimmedName,
-          mode: 'insensitive',
-        },
-        NOT: { id },
-      },
-    });
+    const existingName = await findCustomerByName(trimmedName, id);
     if (existingName) {
       return NextResponse.json(
         { error: `มีรายชื่อลูกค้า "${trimmedName}" ในระบบแล้ว (รหัส: ${existingName.code})` },

@@ -8,8 +8,8 @@ const prisma = new PrismaClient();
 // Safety: this suite writes (and then deletes) data. Refuse to run against anything
 // that is not an explicitly-named test schema, e.g. DATABASE_URL=...?schema=boq_test
 const dbUrl = process.env.DATABASE_URL || '';
-if (!/schema=[^&]*test/i.test(dbUrl) && process.env.ALLOW_TEST_DB !== '1') {
-  console.error('Refusing to run: DATABASE_URL must use a test schema (…?schema=boq_test) or set ALLOW_TEST_DB=1.');
+if (!/schema=[^&]*test/i.test(dbUrl) && !/^file:.*test[^/]*\.db$/i.test(dbUrl) && process.env.ALLOW_TEST_DB !== '1') {
+  console.error('Refusing to run: DATABASE_URL must be a test schema (…?schema=boq_test) or a test file (file:…test….db), or set ALLOW_TEST_DB=1.');
   process.exit(2);
 }
 
@@ -263,12 +263,12 @@ async function runTests() {
       documentId: docA.id,
       userId: staffB.id,
       action: 'CREATE_REVISION',
-      details: 'สร้าง Revision Rev.01 เหตุผล: ปรับลดราคา FACP และเพิ่มส่วนลดพิเศษ 5%',
+      details: 'สร้าง Revision Rev.01 เหตุผล: ปรับลดราคาและเพิ่มส่วนลดพิเศษ 5%',
     },
     include: { user: true },
   });
 
-  if (auditLog && auditLog.user.name.includes('วิภาภรณ์')) {
+  if (auditLog && auditLog.userId === staffB.id && auditLog.user.username === 'zz_test_b') {
     console.log(`   ✅ PASS: Audit log attributed to ${auditLog.user.name} at ${auditLog.createdAt.toISOString()}`);
     passed++;
   } else {
@@ -382,7 +382,12 @@ async function runTests() {
   }
 
   console.log('\n===============================================================');
-  console.log(`🎉 ALL ACCEPTANCE CRITERIA PASSED: ${passed}/${total} (100% SUCCESS)`);
+  if (passed === total) {
+    console.log(`🎉 ALL ACCEPTANCE CRITERIA PASSED: ${passed}/${total}`);
+  } else {
+    console.error(`❌ ACCEPTANCE FAILED: ${passed}/${total} passed`);
+    process.exitCode = 1;
+  }
   console.log('===============================================================');
 }
 

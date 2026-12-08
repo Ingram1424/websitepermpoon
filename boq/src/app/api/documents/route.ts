@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { prisma, CI } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { generateDocumentNumber } from '@/lib/sequence';
 import { calculateDocumentTotals } from '@/lib/calculations';
@@ -35,12 +35,12 @@ export async function GET(request: Request) {
     if (query) {
       andConditions.push({
         OR: [
-          { documentNumber: { contains: query, mode: 'insensitive' } },
-          { title: { contains: query, mode: 'insensitive' } },
-          { customerName: { contains: query, mode: 'insensitive' } },
-          { workingLocation: { contains: query, mode: 'insensitive' } },
-          { project: { name: { contains: query, mode: 'insensitive' } } },
-          { customer: { name: { contains: query, mode: 'insensitive' } } },
+          { documentNumber: { contains: query, ...CI } },
+          { title: { contains: query, ...CI } },
+          { customerName: { contains: query, ...CI } },
+          { workingLocation: { contains: query, ...CI } },
+          { project: { name: { contains: query, ...CI } } },
+          { customer: { name: { contains: query, ...CI } } },
         ],
       });
     }
@@ -68,11 +68,11 @@ export async function GET(request: Request) {
     if (location) {
       andConditions.push({
         OR: [
-          { workingLocation: { contains: location, mode: 'insensitive' } },
-          { location: { name: { contains: location, mode: 'insensitive' } } },
+          { workingLocation: { contains: location, ...CI } },
+          { location: { name: { contains: location, ...CI } } },
           { locationId: location },
-          { customerName: { contains: location, mode: 'insensitive' } },
-          { customer: { name: { contains: location, mode: 'insensitive' } } },
+          { customerName: { contains: location, ...CI } },
+          { customer: { name: { contains: location, ...CI } } },
         ],
       });
     }
@@ -88,9 +88,9 @@ export async function GET(request: Request) {
         andConditions.push({
           OR: [
             { createdAt: { gte: startOfYear, lt: endOfYear } },
-            { documentNumber: { contains: String(yNum), mode: 'insensitive' } },
-            { documentNumber: { contains: `-${bYear2}-`, mode: 'insensitive' } },
-            { documentNumber: { contains: `-${cYear2}-`, mode: 'insensitive' } },
+            { documentNumber: { contains: String(yNum), ...CI } },
+            { documentNumber: { contains: `-${bYear2}-`, ...CI } },
+            { documentNumber: { contains: `-${cYear2}-`, ...CI } },
           ],
         });
       }

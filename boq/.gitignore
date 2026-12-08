@@ -44,3 +44,7 @@ dev.db
 /.bin/
 .env*
 scratch/
+
+# local-only dev mode (SQLite file, generated schema, generated secrets)
+.data/
+prisma/sqlite/

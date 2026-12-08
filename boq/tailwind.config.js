@@ -23,7 +23,7 @@ module.exports = {
         },
       },
       fontFamily: {
-        sans: ['Prompt', 'Sarabun', 'system-ui', '-apple-system', 'sans-serif'],
+        sans: ['TH Sarabun PSK', 'Sarabun', 'system-ui', '-apple-system', 'sans-serif'],
       },
     },
   },

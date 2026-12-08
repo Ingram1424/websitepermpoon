@@ -22,6 +22,14 @@ ok('SMOKE login shows Permpoon branding', html.includes('PERMPOON'), 'brand miss
 ok('SMOKE no Technical Water leftovers', !/TECHNICAL WATER|เทคนิคอล/i.test(html));
 ok('SMOKE logo asset served', (await req('/logo-icon.png')).status === 200);
 
+// ---- Isolation (internal system, separate from the public website)
+r = await req('/health');
+ok('ISOLATION /health public & 200', r.status === 200 && (await r.json()).status === 'ok', r.status);
+r = await req('/robots.txt');
+ok('ISOLATION robots.txt disallows all', r.status === 200 && (await r.text()).includes('Disallow: /'));
+ok('ISOLATION noindex header on pages', (await req('/login')).headers.get('x-robots-tag')?.includes('noindex'));
+ok('ISOLATION noindex meta in login HTML', /<meta name="robots" content="noindex/.test(html));
+
 // ---- Security headers
 const h = r.headers;
 ok('HDR x-frame-options DENY', h.get('x-frame-options') === 'DENY');

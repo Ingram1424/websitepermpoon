@@ -1,16 +1,28 @@
 @import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap');
 
+/* TH Sarabun PSK (ฟอนต์ฟรีของ SIPA) — โหลดจากเครื่องผู้ใช้ก่อน แล้วค่อยใช้ไฟล์ใน /public/fonts
+   วางไฟล์: THSarabunPSK.ttf, THSarabunPSK-Bold.ttf, THSarabunPSK-Italic.ttf, THSarabunPSK-BoldItalic.ttf
+   ถ้ายังไม่มีไฟล์ จะ fallback เป็น Sarabun */
+@font-face { font-family: 'TH Sarabun PSK'; font-weight: 400; font-style: normal; font-display: swap;
+  src: local('TH Sarabun PSK'), local('THSarabunPSK'), url('/fonts/THSarabunPSK.ttf') format('truetype'); }
+@font-face { font-family: 'TH Sarabun PSK'; font-weight: 700; font-style: normal; font-display: swap;
+  src: local('TH Sarabun PSK Bold'), local('THSarabunPSK-Bold'), url('/fonts/THSarabunPSK-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'TH Sarabun PSK'; font-weight: 400; font-style: italic; font-display: swap;
+  src: local('TH Sarabun PSK Italic'), local('THSarabunPSK-Italic'), url('/fonts/THSarabunPSK-Italic.ttf') format('truetype'); }
+@font-face { font-family: 'TH Sarabun PSK'; font-weight: 700; font-style: italic; font-display: swap;
+  src: local('TH Sarabun PSK Bold Italic'), local('THSarabunPSK-BoldItalic'), url('/fonts/THSarabunPSK-BoldItalic.ttf') format('truetype'); }
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --font-prompt: 'Prompt', sans-serif;
-  --font-sarabun: 'Sarabun', sans-serif;
+  --font-main: 'TH Sarabun PSK', 'Sarabun', sans-serif;
 }
 
 body {
-  font-family: 'Prompt', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-main);
+  font-size: 18px; /* TH Sarabun PSK ตัวเล็กกว่าฟอนต์ทั่วไป จึงขยายฐานขึ้น */
   color: #1e293b;
   background-color: #f8fafc;
 }
@@ -61,7 +73,7 @@ body {
   html, body {
     background-color: #ffffff !important;
     color: #000000 !important;
-    font-family: 'Sarabun', 'Prompt', sans-serif !important;
+    font-family: 'TH Sarabun PSK', 'Sarabun', sans-serif !important;
     overflow: visible !important;
     height: auto !important;
     min-height: auto !important;

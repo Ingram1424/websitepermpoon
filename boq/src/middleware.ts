@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 
 const COOKIE_NAME = 'boq_auth_token';
-const PUBLIC_PATHS = ['/login'];
+const PUBLIC_PATHS = ['/login', '/health'];
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 async function hasValidSession(token: string | undefined): Promise<boolean> {

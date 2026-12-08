@@ -111,3 +111,26 @@ Acceptance รันได้เฉพาะ schema ที่ชื่อมี�
 
 `npm run db:seed` สร้างเฉพาะ ข้อมูลบริษัทเพิ่มพูน + บัญชี `admin` หนึ่งบัญชี ไม่มีลูกค้า/โครงการ/เอกสาร/เทมเพลตตัวอย่าง
 เพิ่มข้อมูลจริงผ่านหน้าเว็บ (ถ้าต้องล้างทั้งหมดบน dev ใช้ `SEED_RESET=1` — ห้ามใช้บน production)
+
+## 8. การแยกระบบ: เว็บสาธารณะ vs ระบบ BOQ ภายใน
+
+| | เว็บสาธารณะเพิ่มพูน (`../frontend` + `../backend`) | ระบบ BOQ ภายใน (`boq/`) |
+|---|---|---|
+| ผู้ใช้ | ลูกค้า / บุคคลทั่วไป | พนักงานบริษัท (ต้องล็อกอิน) |
+| รัน / deploy | 2 container (Next.js + NestJS) | **1 container ของตัวเอง** (`boq/Dockerfile`, พอร์ต 3000 ใน container) |
+| พอร์ต dev | 30410 / 30420 | 30430 |
+| ฐานข้อมูล | ของตัวเอง | PostgreSQL schema `boq` แยกต่างหาก |
+| secret / session | `SESSION_SECRET` + คุกกี้แอดมินของเว็บ | `JWT_SECRET` + คุกกี้ `boq_auth_token` (คนละชุดกัน ห้ามใช้ค่าซ้ำ) |
+| search engine | เปิดให้ index | **ห้าม index** (`robots.txt`, `X-Robots-Tag`, meta noindex) |
+| ลิงก์ข้ามกัน | ไม่มี | ไม่มี |
+
+- health check: `GET /health` (ไม่แตะ DB, ไม่ต้องล็อกอิน) — ใช้เป็น `health_path`
+- migration: `prisma/migrations/0_init` — รัน `npm run db:migrate` ก่อนเริ่มระบบจริง (ไม่ใช้ `db:push` บน prod)
+- ตอน deploy ควรตั้งโดเมนแยก (เช่น `boq.<โดเมนบริษัท>`) ไม่ใช้ path ร่วมกับเว็บสาธารณะ และควรจำกัดการเข้าถึงเฉพาะเครือข่ายบริษัทถ้าทำได้
+- ต้องขอ admin เพิ่มบริการนี้ใน `requests/phoemphoon.yaml` ก่อน deploy (ยังไม่ได้ยื่น)
+
+## 9. ฟอนต์
+
+ใช้ **TH Sarabun PSK** ทั้งระบบ (หน้าจอและหน้าพิมพ์) วางไฟล์ในเครื่องที่ `public/fonts/`:
+`THSarabunPSK.ttf`, `THSarabunPSK-Bold.ttf`, `THSarabunPSK-Italic.ttf`, `THSarabunPSK-BoldItalic.ttf`
+(ถ้ายังไม่มีไฟล์ จะใช้ Sarabun แทนชั่วคราว) ฟอนต์ตัวนี้ตัวเล็กกว่าฟอนต์ทั่วไป จึงตั้งขนาดฐานเป็น 18px
