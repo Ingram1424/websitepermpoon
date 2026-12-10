@@ -18,6 +18,7 @@ COPY --from=build /app/public ./public
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/node_modules/prisma ./node_modules/prisma
 COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=build /app/node_modules/bcryptjs ./node_modules/bcryptjs
 COPY --from=build /app/scripts/docker-start.mjs ./scripts/docker-start.mjs
 COPY --from=build /app/scripts/seed.mjs ./scripts/seed.mjs
 RUN mkdir -p public/uploads && chown -R node:node public/uploads
