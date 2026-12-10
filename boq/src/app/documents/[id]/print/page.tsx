@@ -135,6 +135,49 @@ function DocumentPrintContent() {
     if (matched) activeRev = matched;
   }
 
+  const showCosts = Object.prototype.hasOwnProperty.call(activeRev || {}, 'grandTotal');
+  const showProfit = Object.prototype.hasOwnProperty.call(activeRev || {}, 'overheadAmount');
+  if (!showCosts) {
+    return (
+      <div className="min-h-screen bg-white p-8 text-slate-900">
+        <div className="mx-auto max-w-4xl">
+          <div className="mb-6 flex items-center justify-between print:hidden">
+            <Link href={`/documents/${document.id}`} className="inline-flex items-center gap-2 text-sm text-blue-700">
+              <ArrowLeft className="h-4 w-4" /> กลับไปยังเอกสาร
+            </Link>
+            <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded bg-blue-700 px-4 py-2 text-sm font-semibold text-white">
+              <Printer className="h-4 w-4" /> พิมพ์รายการ BOQ
+            </button>
+          </div>
+          <h1 className="text-xl font-bold">{document.documentNumber} — {document.title}</h1>
+          <p className="mt-1 text-sm text-slate-600">รายการ BOQ · {activeRev?.revisionCode || 'Rev.00'}</p>
+          <table className="mt-6 w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b-2 border-slate-700 text-left">
+                <th className="p-2">รายการ</th>
+                <th className="p-2">รายละเอียด</th>
+                <th className="p-2 text-center">หน่วย</th>
+                <th className="p-2 text-right">จำนวน</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(activeRev?.categories || []).flatMap((category: any) =>
+                (category.items || []).map((item: any) => (
+                  <tr key={item.id} className="border-b border-slate-300">
+                    <td className="p-2">{category.name || '-'}</td>
+                    <td className="p-2 whitespace-pre-wrap">{item.description || item.specification || '-'}</td>
+                    <td className="p-2 text-center">{item.unit || '-'}</td>
+                    <td className="p-2 text-right">{item.quantity ?? '-'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
   const company = settings || {
     companyNameTh: 'บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด',
     companyNameEn: 'PERMPOON CONSTRUCTION CO.,LTD.',
@@ -168,7 +211,7 @@ function DocumentPrintContent() {
 
   const subtotal = totalCombined > 0 ? totalCombined : (activeRev?.subtotal || 0);
   const overheadRate = activeRev?.overheadRate !== undefined ? Number(activeRev.overheadRate) : 10.0;
-  const overheadAmount = activeRev?.overheadAmount !== undefined && activeRev?.overheadAmount > 0
+  const overheadAmount = !showProfit ? 0 : activeRev?.overheadAmount !== undefined && activeRev?.overheadAmount > 0
     ? Number(activeRev.overheadAmount)
     : Math.round((subtotal * overheadRate) / 100 * 100) / 100;
   const totalBeforeVat = activeRev?.totalBeforeVat || (subtotal + overheadAmount);
@@ -362,7 +405,7 @@ function DocumentPrintContent() {
               {/* Logo */}
               <div className="relative w-36 h-20 shrink-0">
                 <img
-                  src="/logo.png"
+                  src={company.logoUrl || '/logo.png'}
                   alt="Permpoon Logo"
                   className="w-full h-full object-contain object-left"
                   onError={(e) => {
@@ -851,9 +894,9 @@ function DocumentPrintContent() {
             <div className="p-3 flex flex-col justify-between h-32 relative">
               <div className="font-bold text-black">{company.companyNameTh}</div>
               <div className="my-auto flex flex-col items-center justify-center">
-                {activeRev?.approvedSignatureUrl ? (
+                {(activeRev?.approvedSignatureUrl || company.signatureUrl) ? (
                   <img
-                    src={activeRev.approvedSignatureUrl}
+                    src={activeRev?.approvedSignatureUrl || company.signatureUrl}
                     alt="Signature"
                     className="h-10 object-contain mb-0.5"
                     onError={(e) => {
@@ -865,7 +908,7 @@ function DocumentPrintContent() {
                 )}
                 <div className="w-full border-b border-dashed border-black max-w-[170px] mt-0.5"></div>
                 <div className="text-[9.5px] font-bold text-black mt-1">
-                  {activeRev?.approvedBy || 'ผู้มีอำนาจลงนาม / AUTHORIZED SIGNATURE'}
+                  {activeRev?.approvedBy || company.approverName || 'ผู้มีอำนาจลงนาม / AUTHORIZED SIGNATURE'}
                 </div>
               </div>
               <div className="mt-auto flex items-end justify-center gap-1.5 w-full max-w-[170px] mx-auto text-[10px]">

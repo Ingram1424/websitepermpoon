@@ -37,31 +37,48 @@ export async function getNextAvailableDocumentNumber(
     year = optionsOrDocType.year;
   }
 
-  // Calculate 2-digit Thai Buddhist Era year (e.g. 2567 -> 67, 2569 -> 69)
+  // Calculate 2-digit Thai Buddhist Era year (e.g. 2567 -> 67, 2569 -> 69) and full CE year
   let thaiYear2Digits: string;
+  let fullCeYear = new Date().getFullYear();
   if (year !== undefined && year !== null && String(year).trim() !== '') {
     const yStr = String(year).trim();
     const yNum = parseInt(yStr, 10);
     if (yStr.length === 2) {
       thaiYear2Digits = yStr;
+      fullCeYear = 2500 + (isNaN(yNum) ? 69 : yNum) - 543;
     } else if (!isNaN(yNum)) {
       if (yNum > 2400) {
         thaiYear2Digits = String(yNum).slice(-2);
+        fullCeYear = yNum - 543;
       } else {
         thaiYear2Digits = String(yNum + 543).slice(-2);
+        fullCeYear = yNum;
       }
     } else {
-      thaiYear2Digits = String(new Date().getFullYear() + 543).slice(-2);
+      thaiYear2Digits = String(fullCeYear + 543).slice(-2);
     }
   } else if (date) {
     const d = new Date(date);
-    const fullYear = isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
-    thaiYear2Digits = String(fullYear + 543).slice(-2);
+    fullCeYear = isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
+    thaiYear2Digits = String(fullCeYear + 543).slice(-2);
   } else {
-    thaiYear2Digits = String(new Date().getFullYear() + 543).slice(-2);
+    thaiYear2Digits = String(fullCeYear + 543).slice(-2);
   }
 
-  const prefix = 'PP';
+  const [companySettings, sequenceRecord] = await Promise.all([
+    prisma.companySettings.findUnique({
+      where: { id: 'default' },
+      select: { quotationPrefix: true, boqPrefix: true },
+    }).catch(() => null),
+    prisma.documentSequence.findUnique({
+      where: { docType_year: { docType, year: fullCeYear } },
+    }).catch(() => null),
+  ]);
+
+  const rawPrefix = docType === 'QUOTATION'
+    ? companySettings?.quotationPrefix
+    : companySettings?.boqPrefix;
+  const prefix = (rawPrefix && rawPrefix.trim()) || 'PP';
   const prefixPattern = `${prefix}-${thaiYear2Digits}-`;
 
   // Query all existing documents matching this prefix pattern
@@ -83,8 +100,16 @@ export async function getNextAvailableDocumentNumber(
     }
   }
 
-  let nextSeq = 1;
-  if (usedNumbers.size > 0) {
+  const minFloor = sequenceRecord && sequenceRecord.currentSequence > 0
+    ? sequenceRecord.currentSequence + 1
+    : 1;
+
+  let nextSeq = minFloor;
+  if (minFloor > 1) {
+    while (usedNumbers.has(nextSeq)) {
+      nextSeq++;
+    }
+  } else if (usedNumbers.size > 0) {
     const nums = Array.from(usedNumbers);
     const min = Math.min(...nums);
     const max = Math.max(...nums);

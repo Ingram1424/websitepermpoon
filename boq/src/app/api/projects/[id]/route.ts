@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { canDeleteProjects, canManageProjects } from '@/lib/roles';
+import { projectAccessWhere } from '@/lib/permissions';
+import { redactFinancialData } from '@/lib/permissions';
 
 export async function GET(
   request: Request,
@@ -13,8 +16,8 @@ export async function GET(
     }
 
     const { id } = params;
-    const project = await prisma.project.findUnique({
-      where: { id },
+    const project = await prisma.project.findFirst({
+      where: { id, ...projectAccessWhere(currentUser) },
       include: {
         customer: true,
         locations: true,
@@ -40,7 +43,7 @@ export async function GET(
       return NextResponse.json({ error: 'ไม่พบโครงการ' }, { status: 404 });
     }
 
-    return NextResponse.json({ project });
+    return NextResponse.json({ project: redactFinancialData(project, currentUser.role) });
   } catch (error) {
     console.error('Get project error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการโหลดข้อมูลโครงการ' }, { status: 500 });
@@ -55,6 +58,9 @@ export async function PUT(
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถแก้ไขโครงการได้' }, { status: 403 });
     }
 
     const { id } = params;
@@ -91,8 +97,8 @@ export async function DELETE(
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (currentUser.role !== 'admin') {
-      return NextResponse.json({ error: 'เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถลบโครงการได้' }, { status: 403 });
+    if (!canDeleteProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถลบโครงการได้' }, { status: 403 });
     }
 
     const { id } = params;

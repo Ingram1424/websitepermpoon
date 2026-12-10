@@ -143,6 +143,10 @@ input[type="range"].rng::-moz-range-thumb { width: 18px; height: 18px; backgroun
 .hero-line { animation: hero-line .7s cubic-bezier(.2,.7,.2,1) both; }
 @media (prefers-reduced-motion: reduce) { .hero-line { animation: none; } }
 
+/* ---------- hidden scrollbar (still scrollable by wheel/touch) ---------- */
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+
 /* ---------- phone / tablet: app-style feel ---------- */
 @media (max-width: 1023px) {
   html { scroll-padding-top: 72px; -webkit-tap-highlight-color: transparent; }

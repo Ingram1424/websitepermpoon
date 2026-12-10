@@ -11,6 +11,7 @@
     "local:setup": "node scripts/local.mjs setup",
     "local:dev": "node scripts/local.mjs dev",
     "local:start": "node scripts/local.mjs start",
+    "local:test-setup": "node scripts/local.mjs test-setup",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "node scripts/seed.mjs",
     "test:unit": "node --experimental-strip-types --test scripts/unit.test.mts",

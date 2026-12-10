@@ -41,6 +41,7 @@ export async function POST(request: Request) {
       name: user.name,
       role: user.role,
       email: user.email,
+      customerId: user.customerId,
     });
 
     const response = NextResponse.json({
@@ -51,6 +52,7 @@ export async function POST(request: Request) {
         name: user.name,
         role: user.role,
         email: user.email,
+        customerId: user.customerId,
       },
     });
 

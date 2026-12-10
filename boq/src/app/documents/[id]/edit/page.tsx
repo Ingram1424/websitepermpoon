@@ -36,6 +36,7 @@ import { SignaturePadModal } from '@/components/SignaturePadModal';
 import { ExcelImportModal } from '@/components/ExcelImportModal';
 import { ExcelBoqGrid, ExcelBoqRow, createEmptyExcelRow } from '@/components/ExcelBoqGrid';
 import { categoriesToExcelRows, excelRowsToCategories } from '@/lib/excelBoqMapper';
+import { canManageDocuments } from '@/lib/roles';
 
 interface BoqItemInput {
   id?: string;
@@ -417,6 +418,7 @@ export default function EditDocumentPage() {
 
   useEffect(() => {
     if (!loading && !user) router.push('/login');
+    if (user && !canManageDocuments(user.role)) router.replace('/documents');
     if (user && id) {
       fetchDocument();
       Promise.all([
@@ -851,7 +853,7 @@ export default function EditDocumentPage() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isFormDirty, saving]);
 
-  if (loading || fetching || !document) {
+  if (loading || fetching || !user || !canManageDocuments(user.role) || !document) {
     return <div className="p-12 text-center text-slate-400">กำลังโหลดข้อมูล...</div>;
   }
 

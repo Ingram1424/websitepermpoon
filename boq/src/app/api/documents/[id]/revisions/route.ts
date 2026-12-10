@@ -4,6 +4,8 @@ import { getCurrentUser } from '@/lib/auth';
 import { calculateDocumentTotals, thaiBahtText } from '@/lib/calculations';
 import { recordAuditLog } from '@/lib/audit';
 import { parseOptionalDate } from '@/lib/dateUtils';
+import { canManageDocuments } from '@/lib/roles';
+import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
 
 export async function GET(
   request: Request,
@@ -16,6 +18,14 @@ export async function GET(
     }
 
     const { id } = params;
+    const document = await prisma.document.findFirst({
+      where: { id, ...documentAccessWhere(currentUser) },
+      select: { id: true },
+    });
+    if (!document) {
+      return NextResponse.json({ error: 'ไม่พบเอกสารนี้ในระบบ' }, { status: 404 });
+    }
+
     const revisions = await prisma.documentRevision.findMany({
       where: { documentId: id },
       orderBy: { revisionNumber: 'desc' },
@@ -30,7 +40,7 @@ export async function GET(
       },
     });
 
-    return NextResponse.json({ revisions });
+    return NextResponse.json({ revisions: redactFinancialData(revisions, currentUser.role) });
   } catch (error) {
     console.error('Fetch revisions error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการโหลดประวัติ Revision' }, { status: 500 });
@@ -45,6 +55,9 @@ export async function POST(
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageDocuments(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สร้าง Revision ได้' }, { status: 403 });
     }
 
     const { id } = params;

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
 
 export async function GET(
   request: Request,
@@ -13,6 +14,13 @@ export async function GET(
     }
 
     const { id } = params;
+    const document = await prisma.document.findFirst({
+      where: { id, ...documentAccessWhere(currentUser) },
+      select: { id: true },
+    });
+    if (!document) {
+      return NextResponse.json({ error: 'ไม่พบเอกสารนี้ในระบบ' }, { status: 404 });
+    }
     const { searchParams } = new URL(request.url);
     let revAId = searchParams.get('revA');
     let revBId = searchParams.get('revB');
@@ -61,6 +69,9 @@ export async function GET(
 
     if (!revisionA || !revisionB) {
       return NextResponse.json({ error: 'ไม่พบข้อมูล Revision ที่ระบุ' }, { status: 404 });
+    }
+    if (revisionA.documentId !== id || revisionB.documentId !== id) {
+      return NextResponse.json({ error: 'Revision ที่ระบุต้องเป็นของเอกสารเดียวกัน' }, { status: 400 });
     }
 
     // Flatten items for both
@@ -167,7 +178,7 @@ export async function GET(
       warrantyChanged: revisionA.warrantyDuration !== revisionB.warrantyDuration,
     };
 
-    return NextResponse.json({
+    return NextResponse.json(redactFinancialData({
       revisionA: {
         id: revisionA.id,
         code: revisionA.revisionCode,
@@ -184,7 +195,7 @@ export async function GET(
       },
       summary,
       itemDiffs,
-    });
+    }, currentUser.role));
   } catch (error) {
     console.error('Compare revisions error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการเปรียบเทียบ Revision' }, { status: 500 });

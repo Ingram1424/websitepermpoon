@@ -83,6 +83,9 @@ test("AreaExplorer: clicking a province points the map at it; click again resets
   assert.match(frame(), /13\.8659277,100\.7170752/);
   await click(byText(h, "button", "นนทบุรี")!);
   assert.ok(frame().includes(encodeURIComponent("จังหวัดนนทบุรี")), frame());
+  assert.ok(h.textContent?.includes("กำลังโหลดแผนที่ นนทบุรี"), "shows loading indicator while map switches");
+  await act(async () => { h.querySelector("iframe")!.dispatchEvent(new Event("load")); });
+  assert.ok(!h.textContent?.includes("กำลังโหลดแผนที่"), "hides loading indicator once loaded");
   await click(byText(h, "button", "กรุงเทพฯ")!);
   assert.ok(frame().includes(encodeURIComponent("กรุงเทพมหานคร")), frame());
   await click(byText(h, "button", "กรุงเทพฯ")!);
@@ -220,4 +223,19 @@ test("admin SaveButton: green 'success' on the button after a good save, red 'fa
   assert.equal(btn().textContent, "บันทึกไม่สำเร็จ ✕");
   assert.match(btn().className, /bg-red-600/, "red on failure");
   assert.equal(h.querySelector('[role="alert"]')?.textContent, "รหัสผ่านไม่ถูกต้อง", "reason shown next to the same button");
+});
+
+test("admin login: eye toggle reveals and hides the password", async () => {
+  const { default: AdminApp } = await import("../components/admin/AdminApp");
+  const h = await mount(<AdminApp initialAuthed={false} preview={false} />);
+  const input = h.querySelector<HTMLInputElement>('input[autoComplete="current-password"], input[autocomplete="current-password"]')!;
+  const toggle = h.querySelector<HTMLButtonElement>('button[aria-label="แสดงรหัสผ่าน"]')!;
+  assert.equal(input.type, "password");
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  await click(toggle);
+  assert.equal(input.type, "text");
+  assert.equal(toggle.getAttribute("aria-label"), "ซ่อนรหัสผ่าน");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  await click(toggle);
+  assert.equal(input.type, "password");
 });

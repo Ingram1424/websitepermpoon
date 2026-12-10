@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { StatusBadge, RevisionBadge, DocTypeBadge } from '@/components/StatusBadge';
 import { HorizontalScrollTable } from '@/components/HorizontalScrollTable';
+import { canManageDocuments, canViewCosts, canViewCustomerDirectory } from '@/lib/roles';
 
 export default function DocumentsPage() {
   return (
@@ -320,11 +321,11 @@ function DocumentsPageContent() {
             <div className="text-[10px] text-slate-400 mt-0.5">{doc.revisions.length} เวอร์ชัน</div>
           )}
         </td>
-        <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+        {canViewCosts(user?.role || '') && <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
           {typeof latestRev.grandTotal === 'number'
             ? `฿${latestRev.grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })}`
             : '-'}
-        </td>
+        </td>}
         <td className="p-3 text-slate-700 whitespace-nowrap">{doc.createdBy?.name || '-'}</td>
         <td className="p-3 text-slate-500 whitespace-nowrap">
           {new Date(doc.updatedAt).toLocaleDateString('th-TH', {
@@ -346,14 +347,14 @@ function DocumentsPageContent() {
             >
               <Eye className="w-4 h-4" />
             </Link>
-            <Link
+            {canManageDocuments(user?.role || '') && <Link
               href={`/documents/${doc.id}/edit`}
               title="แก้ไขเอกสาร (ระบบจะรัน Revision ถัดไปให้อัตโนมัติ)"
               className="p-1.5 rounded hover:bg-blue-50 text-blue-600 hover:text-blue-700 transition"
             >
               <Edit2 className="w-4 h-4" />
-            </Link>
-            {['PENDING_REVIEW', 'DRAFT', 'IN_PROGRESS'].includes(doc.status) && (
+            </Link>}
+            {canManageDocuments(user?.role || '') && ['PENDING_REVIEW', 'DRAFT', 'IN_PROGRESS'].includes(doc.status) && (
               <button
                 type="button"
                 onClick={() => handleQuickApprove(doc.id, doc.documentNumber)}
@@ -363,20 +364,20 @@ function DocumentsPageContent() {
                 <CheckCircle className="w-4 h-4" />
               </button>
             )}
-            <button
+            {canManageDocuments(user?.role || '') && <button
               onClick={() => handleDuplicate(doc.id, doc.documentNumber)}
               title="ทำสำเนาเอกสาร (Duplicate)"
               className="p-1.5 rounded hover:bg-amber-50 text-slate-600 hover:text-amber-600 transition"
             >
               <Copy className="w-4 h-4" />
-            </button>
-            <button
+            </button>}
+            {canManageDocuments(user?.role || '') && <button
               onClick={() => handleDeleteDocument(doc.id, doc.documentNumber)}
               title="ลบเอกสาร"
               className="p-1.5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition"
             >
               <Trash2 className="w-4 h-4" />
-            </button>
+            </button>}
           </div>
         </td>
       </tr>
@@ -441,7 +442,7 @@ function DocumentsPageContent() {
       <Header
         title="ระบบศูนย์กลางเอกสาร Quotation & BOQ"
         subtitle="ค้นหา ตรวจสอบ ทำสำเนา จัดการ Revision และส่งออก PDF"
-        actions={
+        actions={canManageDocuments(user?.role || '') ? (
           <Link
             href="/documents/new?type=BOQ"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition"
@@ -449,7 +450,7 @@ function DocumentsPageContent() {
             <Plus className="w-4 h-4" />
             สร้าง BOQ ใหม่
           </Link>
-        }
+        ) : undefined}
       />
 
       <div className="p-6 space-y-4">
@@ -543,18 +544,18 @@ function DocumentsPageContent() {
                     </option>
                   ))}
                 </select>
-                <button
+                {canManageDocuments(user?.role || '') && <button
                   type="button"
                   onClick={() => setShowYearModal(true)}
                   title="เพิ่มปีใหม่"
                   className="p-1.5 border border-slate-300 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-400 text-slate-600 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                </button>
+                </button>}
               </div>
 
-              {/* Location Filter with Quick Add & Link to /locations */}
-              <div className="flex items-center gap-1">
+              {/* Customer Filter */}
+              {canViewCustomerDirectory(user?.role || '') && <div className="flex items-center gap-1">
                 <select
                   value={selectedLocation}
                   onChange={(e) => {
@@ -583,7 +584,7 @@ function DocumentsPageContent() {
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
-              </div>
+              </div>}
 
               <select
                 value={status}
@@ -647,7 +648,7 @@ function DocumentsPageContent() {
                   <th className="p-3 min-w-[150px]">ลูกค้า</th>
                   <th className="p-3 min-w-[150px]">สถานที่</th>
                   <th className="p-3 text-center whitespace-nowrap">Revision</th>
-                  <th className="p-3 text-right whitespace-nowrap">ยอดรวมสุทธิ</th>
+                  {canViewCosts(user?.role || '') && <th className="p-3 text-right whitespace-nowrap">ยอดรวมสุทธิ</th>}
                   <th className="p-3 whitespace-nowrap">ผู้จัดทำ</th>
                   <th className="p-3 whitespace-nowrap">วันที่แก้ไข</th>
                   <th className="p-3 text-center whitespace-nowrap">สถานะ</th>
@@ -657,13 +658,13 @@ function DocumentsPageContent() {
               <tbody>
                 {fetching ? (
                   <tr>
-                    <td colSpan={10} className="p-8 text-center text-slate-400">
+                    <td colSpan={canViewCosts(user?.role || '') ? 10 : 9} className="p-8 text-center text-slate-400">
                       กำลังโหลดข้อมูล...
                     </td>
                   </tr>
                 ) : filteredDocuments.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="p-12 text-center text-slate-400">
+                    <td colSpan={canViewCosts(user?.role || '') ? 10 : 9} className="p-12 text-center text-slate-400">
                       {workflowTab === 'pending'
                         ? 'ไม่มีเอกสารที่รอการอนุมัติในขณะนี้'
                         : workflowTab === 'approved'
@@ -675,7 +676,7 @@ function DocumentsPageContent() {
                   Object.entries(groupedData).map(([groupTitle, docs]) => (
                     <React.Fragment key={groupTitle}>
                       <tr className="bg-slate-100 border-t-2 border-b border-slate-200">
-                        <td colSpan={10} className="p-2.5 font-bold text-slate-800 text-xs">
+                        <td colSpan={canViewCosts(user?.role || '') ? 10 : 9} className="p-2.5 font-bold text-slate-800 text-xs">
                           {groupTitle} ({docs.length} ฉบับ)
                         </td>
                       </tr>

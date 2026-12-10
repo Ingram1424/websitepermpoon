@@ -6,6 +6,7 @@ import AreaExplorer from "./AreaExplorer";
 import { photoOfService, stepImage } from "@/lib/photos";
 import { lineHref } from "@/lib/contact";
 import CallLink from "./CallLink";
+import MapFrame from "./MapFrame";
 
 export function SectionHead({ n, en, th, sub, desc, dark = false }: { n: string; en: string; th: string; sub?: string; desc?: string; dark?: boolean }) {
   return (
@@ -92,16 +93,23 @@ export function ServicesSection({ services, steps }: { services: Service[]; step
         <SectionHead n="01" en="OUR SERVICES" th="บริการของเรา" sub="บริการครบวงจร เรื่องบ้านและอาคาร" desc="ดูแลตั้งแต่การออกแบบ สถาปัตย์ วิศวกรรม ก่อสร้าง จนถึงส่งมอบงานเสร็จสมบูรณ์" />
         <div>
           {services.map((s, i) => (
-            <Reveal key={s.title} delay={(i % 3) * 60}>
+            <Reveal key={s.title} delay={i * 60}>
               <article className="group relative grid gap-4 border-b border-line px-3 py-7 transition-colors duration-300 hover:bg-panel2/70 lg:grid-cols-12 lg:items-center lg:gap-6 lg:px-6 lg:py-8">
                 <span className="absolute inset-y-0 left-0 w-1 origin-top scale-y-0 bg-accent transition-transform duration-300 group-hover:scale-y-100" />
-                <div className="sheet relative overflow-hidden lg:col-span-3"><img src={photoOfService(s, i)} alt="" loading="lazy" className="aspect-[16/11] w-full object-cover transition duration-500 group-hover:scale-105 sm:aspect-[4/3] lg:aspect-[4/5]" /><span aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink/40 via-accent/10 to-transparent transition-opacity duration-500 group-hover:opacity-30" /></div>
+                <div className="sheet relative overflow-hidden lg:col-span-3">
+                  <img src={photoOfService(s, i)} alt="" loading="lazy" className="aspect-[16/11] w-full object-cover transition duration-500 group-hover:scale-105 sm:aspect-[4/3] lg:aspect-[4/5]" />
+                  <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink/40 via-accent/10 to-transparent transition-opacity duration-500 group-hover:opacity-30" />
+                </div>
                 <div className="lg:col-span-4">
                   <h3 className="font-display text-lg font-extrabold sm:text-xl lg:text-2xl">{s.title}</h3>
                   <p className="mt-3 text-muted">{s.desc}</p>
                 </div>
-                <ul className="flex flex-wrap content-start gap-2 lg:col-span-3">{s.points.map((p) => <li key={p} className="rounded-full border border-line bg-white px-3.5 py-1.5 text-sm font-semibold text-accent">{p}</li>)}</ul>
-                <a href="/contact" className={`inline-flex items-center gap-2 self-start text-sm font-bold text-accent lg:col-span-2 lg:justify-end ${i === services.length - 1 ? "" : "btn-arrow after:h-[2px] after:w-5 after:bg-current after:transition-all hover:after:w-8"}`}><span>{i === services.length - 1 ? "นัดหมายสำรวจหน้างานฟรี" : "ดูขอบเขตงานและมาตรฐาน"}</span></a>
+                <ul className="flex flex-wrap content-start gap-2 lg:col-span-3">
+                  {s.points.map((p) => <li key={p} className="rounded-full border border-line bg-white px-3.5 py-1.5 text-sm font-semibold text-accent">{p}</li>)}
+                </ul>
+                <a href="/contact" className="inline-flex items-center gap-2 self-start text-sm font-bold text-accent lg:col-span-2 lg:justify-end btn-arrow after:h-[2px] after:w-5 after:bg-current after:transition-all hover:after:w-8">
+                  <span>{i === services.length - 1 ? "นัดหมายสำรวจหน้างานฟรี" : "ดูขอบเขตงานและมาตรฐาน"}</span>
+                </a>
               </article>
             </Reveal>
           ))}
@@ -232,7 +240,13 @@ export function OfficeMap({ site, officeMap }: { site: Site; officeMap: PageCont
   return (
     <Reveal className="mt-14">
       <div className="sheet overflow-hidden bg-white p-2">
-        <iframe title="แผนที่สำนักงานใหญ่ บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด" src={embed} loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen className="h-[340px] w-full border-0 sm:h-[420px] lg:h-[520px]" />
+        <MapFrame
+          src={embed}
+          title="แผนที่สำนักงานใหญ่ บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด"
+          label="สำนักงานใหญ่"
+          externalHref={gmaps}
+          className="h-[340px] w-full rounded-lg sm:h-[420px] lg:h-[520px]"
+        />
         <div className="flex flex-wrap items-center justify-between gap-3 px-2 pb-1 pt-3">
           <p className="text-sm text-muted">{site.address}</p>
           <a href={gmaps} target="_blank" rel="noopener noreferrer" className="btn btn-accent !px-5 !py-2 text-sm">เปิดใน Google Maps</a>
@@ -266,7 +280,7 @@ export function Footer({ site }: { site: Site }) {
       <div aria-hidden className="absolute inset-0 bg-cover bg-center opacity-[.18] mix-blend-luminosity" style={{ backgroundImage: "url(/photos/about.jpg)" }} />
       <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink via-ink/85 to-ink/70" />
       <div className="container-x relative flex flex-col justify-between gap-8 lg:flex-row lg:items-center">
-        <div className="flex items-center gap-4"><img src="/logo.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" width={640} height={159} className="h-12 w-auto object-contain" /><p className="max-w-xs text-white/60">{site.tagline}</p></div>
+        <div className="flex items-center gap-4"><img src="/logo-light.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" width={1141} height={501} className="h-12 w-auto object-contain" /><p className="max-w-xs text-white/60">{site.tagline}</p></div>
         <nav className="flex flex-wrap gap-x-7 gap-y-1 font-semibold [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center"><Link className="transition hover:text-white" href="/#about">ประวัติบริษัท</Link><Link className="transition hover:text-white" href="/#services">บริการ</Link><Link className="transition hover:text-white" href="/projects">ผลงาน</Link><a className="transition hover:text-white" href="/contact">ติดต่อเรา</a></nav>
       </div>
       {(site.regNo || site.license) && <p className="container-x relative mt-6 text-xs text-white/50">{[site.regNo && `ทะเบียนนิติบุคคล ${site.regNo}`, site.license && site.license].filter(Boolean).join(" · ")}</p>}

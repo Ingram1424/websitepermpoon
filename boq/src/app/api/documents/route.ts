@@ -6,6 +6,8 @@ import { calculateDocumentTotals } from '@/lib/calculations';
 import { thaiBahtText } from '@/lib/bahttext';
 import { recordAuditLog } from '@/lib/audit';
 import { parseOptionalDate } from '@/lib/dateUtils';
+import { canManageDocuments } from '@/lib/roles';
+import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -96,9 +98,7 @@ export async function GET(request: Request) {
       }
     }
 
-    if (andConditions.length > 0) {
-      where.AND = andConditions;
-    }
+    where.AND = [...andConditions, documentAccessWhere(currentUser)];
 
     if (filterUser === 'me') {
       where.createdById = currentUser.userId;
@@ -144,7 +144,7 @@ export async function GET(request: Request) {
       },
     });
 
-    return NextResponse.json({ documents });
+    return NextResponse.json({ documents: redactFinancialData(documents, currentUser.role) });
   } catch (error) {
     console.error('Fetch documents error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการโหลดรายการเอกสาร' }, { status: 500 });
@@ -156,6 +156,9 @@ export async function POST(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageDocuments(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถสร้างเอกสารได้' }, { status: 403 });
     }
 
     const body = await request.json();

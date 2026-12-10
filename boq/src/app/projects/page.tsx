@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { FolderKanban, Plus, Search, Building, MapPin, Eye, FileText, X, Filter, Calendar, Trash2 } from 'lucide-react';
+import { canDeleteProjects, canManageProjects } from '@/lib/roles';
 
 export default function ProjectsPage() {
   const { user, loading } = useAuth();
@@ -272,7 +273,7 @@ export default function ProjectsPage() {
       <Header
         title="จัดการโครงการ (Projects)"
         subtitle="ศูนย์รวมโครงการและเอกสาร Quotation & BOQ ที่เกี่ยวข้องทั้งหมด"
-        actions={
+        actions={canManageProjects(user.role) ? (
           <button
             onClick={() => setShowModal(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
@@ -280,7 +281,7 @@ export default function ProjectsPage() {
             <Plus className="w-4 h-4" />
             เพิ่มโครงการใหม่
           </button>
-        }
+        ) : undefined}
       />
 
       <div className="p-6 space-y-4">
@@ -322,12 +323,12 @@ export default function ProjectsPage() {
                       ปี {y} (พ.ศ. {Number(y) + 543})
                     </option>
                   ))}
-                  <option value="__add_new_year__" className="text-blue-600 font-semibold bg-blue-50">
+                  {canManageProjects(user.role) && <option value="__add_new_year__" className="text-blue-600 font-semibold bg-blue-50">
                     + เพิ่มปีใหม่...
-                  </option>
+                  </option>}
                 </select>
               </div>
-              <button
+              {canManageProjects(user.role) && <button
                 type="button"
                 onClick={() => setShowYearModal(true)}
                 title="เพิ่มปีใหม่"
@@ -335,7 +336,7 @@ export default function ProjectsPage() {
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="hidden lg:inline">เพิ่มปี</span>
-              </button>
+              </button>}
             </div>
 
             {/* Filter by Location with Quick Add */}
@@ -357,7 +358,7 @@ export default function ProjectsPage() {
                   ))}
                 </select>
               </div>
-              <button
+              {canManageProjects(user.role) && <button
                 type="button"
                 onClick={() => setShowLocationModal(true)}
                 title="เพิ่มลูกค้าใหม่"
@@ -365,7 +366,7 @@ export default function ProjectsPage() {
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="hidden lg:inline">เพิ่มลูกค้า</span>
-              </button>
+              </button>}
             </div>
 
             {/* Filter by Status */}
@@ -473,7 +474,7 @@ export default function ProjectsPage() {
                     <span>{proj._count?.documents || 0} เอกสารในระบบ</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    {user?.role === 'admin' && (
+                    {canDeleteProjects(user.role) && (
                       <button
                         type="button"
                         onClick={(e) => {

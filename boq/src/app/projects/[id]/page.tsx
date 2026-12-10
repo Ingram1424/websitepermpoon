@@ -25,6 +25,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { canDeleteProjects, canManageDocuments, canManageProjects, canViewCosts } from '@/lib/roles';
 
 export default function ProjectDetailPage() {
   const { id } = useParams() as { id: string };
@@ -144,7 +145,7 @@ export default function ProjectDetailPage() {
     }
   }, [user, loading, id, router]);
 
-  if (loading || fetching || !project) {
+  if (loading || fetching || !user || !project) {
     return (
       <div className="flex-1 flex items-center justify-center p-12 text-slate-400">
         <div className="text-center space-y-2">
@@ -156,6 +157,10 @@ export default function ProjectDetailPage() {
   }
 
   const documents = project.documents || [];
+  const canEditProject = canManageProjects(user.role);
+  const canDeleteProject = canDeleteProjects(user.role);
+  const canCreateDocument = canManageDocuments(user.role);
+  const showCosts = canViewCosts(user.role);
   const totalProjectValue = documents.reduce((sum: number, doc: any) => {
     const revTotal = doc.revisions?.[0]?.grandTotal || 0;
     return sum + Number(revTotal);
@@ -175,15 +180,15 @@ export default function ProjectDetailPage() {
               <ArrowLeft className="w-3.5 h-3.5" />
               กลับหน้ารวมโครงการ
             </Link>
-            <button
+            {canEditProject && <button
               type="button"
               onClick={handleOpenEdit}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition"
             >
               <Pencil className="w-3.5 h-3.5 text-slate-500" />
               แก้ไขข้อมูลโครงการ
-            </button>
-            {user?.role === 'admin' && (
+            </button>}
+            {canDeleteProject && (
               <button
                 type="button"
                 onClick={handleDeleteProject}
@@ -195,13 +200,13 @@ export default function ProjectDetailPage() {
                 {deleting ? 'กำลังลบ...' : 'ลบโครงการ'}
               </button>
             )}
-            <Link
+            {canCreateDocument && <Link
               href={`/documents/new?projectId=${project.id}&type=BOQ`}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm transition"
             >
               <Plus className="w-4 h-4" />
               สร้าง BOQ ในโครงการนี้
-            </Link>
+            </Link>}
           </div>
         }
       />
@@ -224,14 +229,14 @@ export default function ProjectDetailPage() {
               <span className="text-xs text-slate-500 font-medium">
                 สร้างเมื่อ: {new Date(project.createdAt).toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' })}
               </span>
-              <button
+              {canEditProject && <button
                 type="button"
                 onClick={handleOpenEdit}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition"
               >
                 <Pencil className="w-3 h-3" />
                 แก้ไข
-              </button>
+              </button>}
             </div>
           </div>
 
@@ -278,23 +283,25 @@ export default function ProjectDetailPage() {
         </div>
 
         {/* Project KPI Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                มูลค่างานรวมในโครงการ
-              </p>
-              <p className="text-2xl font-bold text-slate-900 mt-1 font-mono">
-                ฿{totalProjectValue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </p>
-              <p className="text-[11px] text-emerald-600 font-medium mt-0.5">
-                คำนวณจากเอกสาร BOQ ทุกฉบับ
-              </p>
+        <div className={`grid grid-cols-1 ${showCosts ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
+          {showCosts && (
+            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  มูลค่างานรวมในโครงการ
+                </p>
+                <p className="text-2xl font-bold text-slate-900 mt-1 font-mono">
+                  ฿{totalProjectValue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+                <p className="text-[11px] text-emerald-600 font-medium mt-0.5">
+                  คำนวณจากเอกสาร BOQ ทุกฉบับ
+                </p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <DollarSign className="w-6 h-6" />
+              </div>
             </div>
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <DollarSign className="w-6 h-6" />
-            </div>
-          </div>
+          )}
 
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
             <div>
@@ -353,7 +360,7 @@ export default function ProjectDetailPage() {
                   <th className="p-3 whitespace-nowrap">เลขที่เอกสาร</th>
                   <th className="p-3 min-w-[220px]">ชื่องาน / รายละเอียดงวดงาน</th>
                   <th className="p-3 text-center whitespace-nowrap">Revision</th>
-                  <th className="p-3 text-right whitespace-nowrap">ยอดรวมสุทธิ</th>
+                  {showCosts && <th className="p-3 text-right whitespace-nowrap">ยอดรวมสุทธิ</th>}
                   <th className="p-3 whitespace-nowrap">ผู้จัดทำ</th>
                   <th className="p-3 whitespace-nowrap">วันที่เอกสาร</th>
                   <th className="p-3 text-center whitespace-nowrap">สถานะ</th>
@@ -363,18 +370,18 @@ export default function ProjectDetailPage() {
               <tbody className="divide-y divide-slate-100">
                 {documents.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-12 text-center text-slate-400">
+                    <td colSpan={showCosts ? 8 : 7} className="p-12 text-center text-slate-400">
                       <div className="max-w-xs mx-auto space-y-3">
                         <FileText className="w-10 h-10 text-slate-300 mx-auto" />
                         <p className="font-semibold text-slate-600">ยังไม่มีเอกสาร BOQ ในโครงการนี้</p>
                         <p className="text-[11px] text-slate-400">คุณสามารถเริ่มต้นสร้างใบ BOQ ฉบับแรกสำหรับโครงการนี้ได้ทันที</p>
-                        <Link
+                        {canCreateDocument && <Link
                           href={`/documents/new?projectId=${project.id}&type=BOQ`}
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs"
                         >
                           <Plus className="w-4 h-4" />
                           สร้าง BOQ แรกสำหรับโครงการนี้
-                        </Link>
+                        </Link>}
                       </div>
                     </td>
                   </tr>
@@ -401,9 +408,9 @@ export default function ProjectDetailPage() {
                         <td className="p-3 text-center whitespace-nowrap">
                           <RevisionBadge code={doc.latestRevisionCode || rev?.revisionCode || 'Rev.00'} isLatest={true} />
                         </td>
-                        <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                        {showCosts && <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                           ฿{Number(rev?.grandTotal || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                        </td>
+                        </td>}
                         <td className="p-3 text-slate-700 whitespace-nowrap">{doc.createdBy?.name || '-'}</td>
                         <td className="p-3 text-slate-500 whitespace-nowrap">
                           {new Date(rev?.documentDate || doc.createdAt).toLocaleDateString('th-TH', {

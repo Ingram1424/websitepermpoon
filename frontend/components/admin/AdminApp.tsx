@@ -1,4 +1,5 @@
 "use client";
+import { Eye, EyeOff } from "lucide-react";
 import { StarPicker, Stars } from "@/components/Stars";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Hero, PageContent, Service, Site } from "@/lib/content";
@@ -87,6 +88,23 @@ const Card = ({ title, hint, children, className = "" }: { title?: string; hint?
   <section className={`border border-line bg-white p-4 sm:p-6 ${className}`}>{title && <header className="mb-5 border-b border-line pb-4"><h2 className="font-display text-lg font-extrabold">{title}</h2>{hint && <p className="mt-1 text-sm text-muted">{hint}</p>}</header>}{children}</section>
 );
 const inp = "field";
+function PasswordInput({ className = "", ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <input {...props} type={show ? "text" : "password"} className={`${inp} pr-11 ${className}`} />
+      <button
+        type="button"
+        onClick={(e) => { e.preventDefault(); setShow((v) => !v); }}
+        aria-label={show ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+        aria-pressed={show}
+        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted transition hover:text-accent"
+      >
+        {show ? <EyeOff className="h-5 w-5" aria-hidden /> : <Eye className="h-5 w-5" aria-hidden />}
+      </button>
+    </div>
+  );
+}
 
 export default function AdminApp({ initialAuthed, preview, resetToken = "" }: { initialAuthed: boolean; preview: boolean; resetToken?: string }) {
   const [authed, setAuthed] = useState(initialAuthed);
@@ -121,8 +139,8 @@ export default function AdminApp({ initialAuthed, preview, resetToken = "" }: { 
 
   return (
     <div className="min-h-screen bg-bg lg:grid lg:grid-cols-[272px_1fr]">
-      <aside className={`${menu ? "fixed inset-x-0 bottom-0 top-[57px] z-40 block overflow-y-auto" : "hidden"} bg-ink text-white lg:sticky lg:top-0 lg:z-auto lg:block lg:h-screen lg:overflow-y-auto`}>
-        <div className="hidden p-6 lg:block"><img src="/logo-light.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="h-10 w-auto object-contain" /><p className="mt-3 font-mono text-[11px] tracking-[.2em] text-sky-300">ระบบจัดการหลังบ้าน</p></div>
+      <aside className={`${menu ? "fixed inset-x-0 bottom-0 top-[57px] z-40 block overflow-y-auto" : "hidden"} scrollbar-hide bg-ink text-white lg:sticky lg:top-0 lg:z-auto lg:block lg:h-screen lg:overflow-y-auto`}>
+        <div className="hidden p-6 lg:block"><img src="/logo-light.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="h-14 w-auto object-contain" /><p className="mt-3 font-mono text-[11px] tracking-[.2em] text-sky-300">ระบบจัดการหลังบ้าน</p></div>
         <nav className="space-y-6 px-3 pb-6 pt-2">
           {NAV.map((g) => (
             <div key={g.group}>
@@ -200,14 +218,14 @@ function Login({ onDone, resetToken }: { onDone: () => void; resetToken: string 
       </div>
       <div className="grid place-items-center p-6">
         {mode === "login" ? (
-          <form onSubmit={async (e) => { e.preventDefault(); setNote(""); const r = await api("/api/admin/login", "POST", { password: pw }); r.success ? onDone() : setErr(r.error ?? "เข้าสู่ระบบไม่สำเร็จ"); }} className="w-full max-w-sm">
-            <img src="/logo.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="mb-8 h-11 w-auto object-contain lg:hidden" />
+          <form onSubmit={async (e) => { e.preventDefault(); setErr(""); setNote(""); setBusy(true); const r = await api("/api/admin/login", "POST", { password: pw }); setBusy(false); r.success ? onDone() : setErr(r.error ?? "เข้าสู่ระบบไม่สำเร็จ"); }} className="w-full max-w-sm">
+            <img src="/logo.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="mb-8 h-14 w-auto object-contain lg:hidden" />
             <h2 className="font-display text-3xl font-black">เข้าสู่ระบบหลังบ้าน</h2>
             <p className="mt-2 text-muted">กรอกรหัสผ่านของทีมงานเพื่อเข้าจัดการเว็บไซต์</p>
-            <div className="mt-8"><Field l="รหัสผ่าน"><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} className={inp} autoComplete="current-password" /></Field></div>
+            <div className="mt-8"><Field l="รหัสผ่าน"><PasswordInput autoFocus value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></Field></div>
             {err && <p className="mt-3 border-l-4 border-red-600 bg-red-50 p-3 text-sm font-semibold text-red-800">{err}</p>}
             {note && <p className="mt-3 border-l-4 border-emerald-600 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{note}</p>}
-            <button className="btn btn-accent mt-6 w-full">เข้าสู่ระบบ</button>
+            <button disabled={busy} className="btn btn-accent mt-6 w-full disabled:opacity-60">{busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบ"}</button>
             <button type="button" onClick={forgot} disabled={busy} className="mt-4 block w-full text-center text-sm font-semibold text-muted transition hover:text-accent disabled:opacity-60">{busy ? "กำลังส่งคำขอ…" : "ลืมรหัสผ่าน?"}</button>
             {/* hard navigation on purpose: the public page must be fetched fresh after admin edits */}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
@@ -218,8 +236,8 @@ function Login({ onDone, resetToken }: { onDone: () => void; resetToken: string 
             <h2 className="font-display text-3xl font-black">ตั้งรหัสผ่านใหม่</h2>
             <p className="mt-2 text-muted">รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัวอักษร ลิงก์นี้ใช้ได้ครั้งเดียว</p>
             <div className="mt-8 space-y-4">
-              <Field l="รหัสผ่านใหม่"><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} className={inp} autoComplete="new-password" /></Field>
-              <Field l="พิมพ์รหัสผ่านใหม่อีกครั้ง"><input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} className={inp} autoComplete="new-password" /></Field>
+              <Field l="รหัสผ่านใหม่"><PasswordInput autoFocus value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" /></Field>
+              <Field l="พิมพ์รหัสผ่านใหม่อีกครั้ง"><PasswordInput value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" /></Field>
             </div>
             {err && <p className="mt-3 border-l-4 border-red-600 bg-red-50 p-3 text-sm font-semibold text-red-800">{err}</p>}
             <button disabled={busy} className="btn btn-accent mt-6 w-full disabled:opacity-60">{busy ? "กำลังบันทึก…" : "ตั้งรหัสผ่านใหม่"}</button>
@@ -643,8 +661,8 @@ function Security({ say }: { say: Say }) {
     <form className="max-w-md" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await api("/api/admin/password", "POST", { current: c, next: n }); say(r.success, r.success ? "เปลี่ยนรหัสผ่านแล้ว" : r.error ?? "ไม่สำเร็จ"); if (r.success) { setC(""); setN(""); } return r; }); }}>
       <Card title="เปลี่ยนรหัสผ่านแอดมิน" hint="ควรใช้รหัสที่เดายาก และไม่บอกคนนอกทีม">
         <div className="space-y-5">
-          <Field l="รหัสผ่านปัจจุบัน"><input type="password" required className={inp} value={c} onChange={(e) => setC(e.target.value)} autoComplete="current-password" /></Field>
-          <Field l="รหัสผ่านใหม่" hint="อย่างน้อย 12 ตัวอักษร"><input type="password" required minLength={12} className={inp} value={n} onChange={(e) => setN(e.target.value)} autoComplete="new-password" /></Field>
+          <Field l="รหัสผ่านปัจจุบัน"><PasswordInput required value={c} onChange={(e) => setC(e.target.value)} autoComplete="current-password" /></Field>
+          <Field l="รหัสผ่านใหม่" hint="อย่างน้อย 12 ตัวอักษร"><PasswordInput required minLength={12} value={n} onChange={(e) => setN(e.target.value)} autoComplete="new-password" /></Field>
           <SaveButton label="เปลี่ยนรหัสผ่าน" st={st} />
         </div>
       </Card>

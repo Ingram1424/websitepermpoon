@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma, CI } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { canManageProjects, canViewAllProjects } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,11 +25,13 @@ export async function GET(request: Request) {
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-
     const { searchParams } = new URL(request.url);
     const q = searchParams.get('q')?.trim() || '';
 
     const where: any = {};
+    if (!canViewAllProjects(currentUser.role)) {
+      where.projects = { some: { members: { some: { userId: currentUser.userId } } } };
+    }
     if (q) {
       where.OR = [
         { name: { contains: q } },
@@ -58,6 +61,9 @@ export async function POST(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการข้อมูลลูกค้าได้' }, { status: 403 });
     }
 
     const body = await request.json();
@@ -108,6 +114,9 @@ export async function PUT(request: Request) {
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    if (!canManageProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการข้อมูลลูกค้าได้' }, { status: 403 });
+    }
 
     const body = await request.json();
     const { id, name, taxId, address, contactPerson, phone, email, notes } = body;
@@ -153,6 +162,9 @@ export async function DELETE(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (currentUser.role !== 'admin') {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่ลบข้อมูลลูกค้าได้' }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);

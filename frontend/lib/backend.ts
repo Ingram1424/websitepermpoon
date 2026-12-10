@@ -9,12 +9,25 @@ const BACK = ["content-type", "cache-control", "etag", "last-modified"];
  * stays first-party and the backend never has to be exposed publicly.
  */
 /** CSRF guard: a state-changing request that names an Origin must come from this site itself (browsers always send Origin on cross-site POSTs). */
-function crossSite(req: Request) {
+export function crossSite(req: Request) {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return false;
+  const secFetchSite = req.headers.get("sec-fetch-site");
+  if (secFetchSite === "cross-site") return true;
   const origin = req.headers.get("origin");
   if (!origin) return false; // same-origin fetches from older browsers / non-browser clients; the cookie is SameSite=Lax + JSON-only
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  try { return new URL(origin).host !== host; } catch { return true; }
+  const reqHost = (req.headers.get("host") ?? "").split(",")[0].trim().replace(/:(80|443)$/, "");
+  const fwdHost = (req.headers.get("x-forwarded-host") ?? req.headers.get("x-original-host") ?? "").split(",")[0].trim().replace(/:(80|443)$/, "");
+  const effectiveHost = fwdHost || reqHost;
+  try {
+    const oh = new URL(origin).host;
+    if (oh === effectiveHost) return false;
+    // VS Code Dev Tunnels may rewrite Origin to http://localhost:<port> while keeping X-Forwarded-Host as *-<port>.*.devtunnels.ms (or vice versa).
+    const localOriginMatch = oh.match(/^(?:localhost|127\.0\.0\.1):(\d+)$/);
+    const localHostMatch = effectiveHost.match(/^(?:localhost|127\.0\.0\.1):(\d+)$/);
+    if (localOriginMatch && fwdHost.endsWith(".devtunnels.ms") && fwdHost.includes(`-${localOriginMatch[1]}.`)) return false;
+    if (localHostMatch && oh.endsWith(".devtunnels.ms") && oh.includes(`-${localHostMatch[1]}.`)) return false;
+    return true;
+  } catch { return true; }
 }
 
 export async function proxy(req: Request, path: string): Promise<Response> {

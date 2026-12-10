@@ -38,7 +38,7 @@ export async function GET() {
       prisma.documentTemplate.findMany(),
       prisma.companySettings.findMany({ select: {
         id: true, companyNameTh: true, companyNameEn: true, taxId: true, address: true, phone: true,
-        email: true, website: true, logoUrl: true, quotationPrefix: true, boqPrefix: true,
+        email: true, website: true, logoUrl: true, signatureUrl: true, approverName: true, quotationPrefix: true, boqPrefix: true,
         defaultVatRate: true, defaultPaymentTerms: true, defaultWarrantyDuration: true, updatedAt: true,
       } }),
       prisma.documentSequence.findMany(),

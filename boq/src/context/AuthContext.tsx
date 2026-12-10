@@ -9,6 +9,7 @@ export interface AuthUser {
   name: string;
   role: string;
   email: string;
+  customerId?: string | null;
 }
 
 interface AuthContextType {
@@ -27,9 +28,15 @@ const AuthContext = createContext<AuthContextType>({
   refreshUser: async () => {},
 });
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState(true);
+export function AuthProvider({
+  children,
+  initialUser = null,
+}: {
+  children: React.ReactNode;
+  initialUser?: AuthUser | null;
+}) {
+  const [user, setUser] = useState<AuthUser | null>(initialUser);
+  const [loading, setLoading] = useState(initialUser === null);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -50,7 +57,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    if (initialUser && pathname !== '/' && pathname !== '/login' && nav?.type === 'reload') {
+      window.location.replace('/');
+      return;
+    }
     fetchCurrentUser();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const login = async (username: string, password: string) => {

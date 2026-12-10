@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { canManageProjects, canViewAllProjects } from '@/lib/roles';
+import { projectAccessWhere } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +19,9 @@ export async function GET(request: Request) {
 
     const where: any = {};
     if (projectId) where.projectId = projectId;
+    if (!canViewAllProjects(currentUser.role)) {
+      where.project = { is: projectAccessWhere(currentUser) };
+    }
     if (q) {
       where.OR = [
         { name: { contains: q } },
@@ -45,6 +50,9 @@ export async function POST(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการสถานที่ได้' }, { status: 403 });
     }
 
     const body = await request.json();
@@ -92,6 +100,9 @@ export async function PUT(request: Request) {
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    if (!canManageProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการสถานที่ได้' }, { status: 403 });
+    }
 
     const body = await request.json();
     const { id, name, address, notes, projectId } = body;
@@ -129,6 +140,9 @@ export async function DELETE(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (currentUser.role !== 'admin') {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่ลบสถานที่ได้' }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);

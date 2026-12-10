@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { StatusBadge, DocTypeBadge, RevisionBadge } from '@/components/StatusBadge';
 import { parseSitePhotos, serializeSitePhotos } from '@/lib/photoUtils';
+import { canManageDocuments, canViewCosts, canViewProfit } from '@/lib/roles';
 import {
   FileText,
   Edit3,
@@ -400,9 +401,13 @@ export default function DocumentDetailPage() {
     }
   };
 
-  if (loading || fetching || !document) {
+  if (loading || fetching || !user || !document) {
     return <div className="p-12 text-center text-slate-400">กำลังโหลดเอกสาร...</div>;
   }
+
+  const canEditDocument = canManageDocuments(user?.role || '');
+  const showCosts = canViewCosts(user?.role || '');
+  const showProfit = canViewProfit(user?.role || '');
 
   // Active revision object
   const activeRev =
@@ -431,33 +436,33 @@ export default function DocumentDetailPage() {
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             {/* Status Selector */}
-            <select
-              value={document.status}
-              disabled={statusUpdating}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white text-slate-800"
-            >
-              <option value="DRAFT">ร่างเอกสาร (Draft)</option>
-              <option value="IN_PROGRESS">กำลังจัดทำ (In Progress)</option>
-              <option value="PENDING_REVIEW">รอตรวจสอบ (Review)</option>
-              <option value="APPROVED">อนุมัติแล้ว (Approved)</option>
-              <option value="SENT">ส่งลูกค้าแล้ว (Sent)</option>
-              <option value="ACCEPTED">ลูกค้ารับราคา (Accepted)</option>
-              <option value="REJECTED">ปฏิเสธ (Rejected)</option>
-              <option value="CANCELLED">ยกเลิก (Cancelled)</option>
-            </select>
+            {canEditDocument && <select
+                value={document.status}
+                disabled={statusUpdating}
+                onChange={(e) => handleStatusChange(e.target.value)}
+                className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white text-slate-800"
+              >
+                <option value="DRAFT">ร่างเอกสาร (Draft)</option>
+                <option value="IN_PROGRESS">กำลังจัดทำ (In Progress)</option>
+                <option value="PENDING_REVIEW">รอตรวจสอบ (Review)</option>
+                <option value="APPROVED">อนุมัติแล้ว (Approved)</option>
+                <option value="SENT">ส่งลูกค้าแล้ว (Sent)</option>
+                <option value="ACCEPTED">ลูกค้ารับราคา (Accepted)</option>
+                <option value="REJECTED">ปฏิเสธ (Rejected)</option>
+                <option value="CANCELLED">ยกเลิก (Cancelled)</option>
+              </select>}
 
             {/* Edit Button (Auto-Revision) */}
-            <Link
+            {canEditDocument && <Link
               href={`/documents/${id}/edit`}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
             >
               <Edit3 className="w-4 h-4" />
               แก้ไขเอกสาร (รัน Rev ใหม่)
-            </Link>
+            </Link>}
 
             {/* Compare Revisions */}
-            {(document.revisions || []).length > 1 && (
+            {showCosts && (document.revisions || []).length > 1 && (
               <Link
                 href={`/documents/${id}/compare?revA=${document.revisions[1].id}&revB=${document.revisions[0].id}`}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold border border-slate-300"
@@ -519,8 +524,8 @@ export default function DocumentDetailPage() {
             >
               {document.revisions?.map((rev: any) => (
                 <option key={rev.id} value={rev.id}>
-                  {rev.revisionCode} {rev.isLatest ? '(ฉบับล่าสุด)' : ''} - {rev.revisionReason} (฿
-                  {rev.grandTotal?.toLocaleString('th-TH')})
+                  {rev.revisionCode} {rev.isLatest ? '(ฉบับล่าสุด)' : ''} - {rev.revisionReason}
+                  {showCosts ? ` (฿${rev.grandTotal?.toLocaleString('th-TH')})` : ''}
                 </option>
               ))}
             </select>
@@ -845,21 +850,25 @@ export default function DocumentDetailPage() {
                       <th className="p-2.5 text-left min-w-[260px]">รายการ / รายละเอียดงาน</th>
                       <th className="p-2.5 text-center w-16">หน่วย</th>
                       <th className="p-2.5 text-right w-16">จำนวน</th>
-                      <th className="p-2.5 text-center bg-blue-50 border-l border-blue-200" colSpan={2}>
-                        Material Charge (ค่าวัสดุ)
-                      </th>
-                      <th className="p-2.5 text-center bg-emerald-50 border-l border-emerald-200" colSpan={2}>
-                        Labour Charge (ค่าแรง)
-                      </th>
-                      <th className="p-2.5 text-right w-28 border-l border-slate-200">Total (รวมเงิน)</th>
+                      {showCosts && <>
+                        <th className="p-2.5 text-center bg-blue-50 border-l border-blue-200" colSpan={2}>
+                          Material Charge (ค่าวัสดุ)
+                        </th>
+                        <th className="p-2.5 text-center bg-emerald-50 border-l border-emerald-200" colSpan={2}>
+                          Labour Charge (ค่าแรง)
+                        </th>
+                        <th className="p-2.5 text-right w-28 border-l border-slate-200">Total (รวมเงิน)</th>
+                      </>}
                     </tr>
                     <tr className="bg-slate-50 text-slate-600 font-medium border-b border-slate-200 text-[11px]">
                       <th colSpan={4}></th>
-                      <th className="p-1.5 text-right w-24 bg-blue-50/50 border-l border-blue-200">ราคา/หน่วย</th>
-                      <th className="p-1.5 text-right w-24 bg-blue-50/50">รวมค่าของ</th>
-                      <th className="p-1.5 text-right w-24 bg-emerald-50/50 border-l border-emerald-200">ราคา/หน่วย</th>
-                      <th className="p-1.5 text-right w-24 bg-emerald-50/50">รวมค่าแรง</th>
-                      <th></th>
+                      {showCosts && <>
+                        <th className="p-1.5 text-right w-24 bg-blue-50/50 border-l border-blue-200">ราคา/หน่วย</th>
+                        <th className="p-1.5 text-right w-24 bg-blue-50/50">รวมค่าของ</th>
+                        <th className="p-1.5 text-right w-24 bg-emerald-50/50 border-l border-emerald-200">ราคา/หน่วย</th>
+                        <th className="p-1.5 text-right w-24 bg-emerald-50/50">รวมค่าแรง</th>
+                        <th></th>
+                      </>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -898,21 +907,23 @@ export default function DocumentDetailPage() {
                             <td className="p-2.5 text-right font-mono font-normal text-slate-800">
                               {it.quantity}
                             </td>
-                            <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 border-l border-blue-100 text-slate-700">
-                              {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
-                            </td>
-                            <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 text-slate-800">
-                              {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
-                            </td>
-                            <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 border-l border-emerald-100 text-slate-700">
-                              {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
-                            </td>
-                            <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 text-slate-800">
-                              {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
-                            </td>
-                            <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200">
-                              ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                            </td>
+                            {showCosts && <>
+                              <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 border-l border-blue-100 text-slate-700">
+                                {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
+                              </td>
+                              <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 text-slate-800">
+                                {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
+                              </td>
+                              <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 border-l border-emerald-100 text-slate-700">
+                                {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
+                              </td>
+                              <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 text-slate-800">
+                                {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
+                              </td>
+                              <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200">
+                                ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                              </td>
+                            </>}
                           </tr>
                         );
                       }
@@ -923,12 +934,12 @@ export default function DocumentDetailPage() {
                             <td className="p-2.5 text-center font-mono text-slate-900">
                               {cIdx + 1}
                             </td>
-                            <td colSpan={7} className="p-2.5">
+                            <td colSpan={showCosts ? 7 : 3} className="p-2.5">
                               {cat.name}
                             </td>
-                            <td className="p-2.5 text-right font-mono text-blue-900">
+                            {showCosts && <td className="p-2.5 text-right font-mono text-blue-900">
                               ฿{cat.subtotal?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                            </td>
+                            </td>}
                           </tr>
 
                           {items.map((it: any) => {
@@ -965,24 +976,23 @@ export default function DocumentDetailPage() {
                                 <td className="p-2.5 text-right font-mono text-slate-800">
                                   {it.quantity}
                                 </td>
-                                {/* Material */}
-                                <td className="p-2.5 text-right font-mono bg-blue-50/20 border-l border-blue-100 text-slate-700">
-                                  {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
-                                </td>
-                                <td className="p-2.5 text-right font-mono bg-blue-50/20 text-slate-800">
-                                  {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
-                                </td>
-                                {/* Labour */}
-                                <td className="p-2.5 text-right font-mono bg-emerald-50/20 border-l border-emerald-100 text-slate-700">
-                                  {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
-                                </td>
-                                <td className="p-2.5 text-right font-mono bg-emerald-50/20 text-slate-800">
-                                  {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
-                                </td>
-                                {/* Total */}
-                                <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200">
-                                  ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                                </td>
+                                {showCosts && <>
+                                  <td className="p-2.5 text-right font-mono bg-blue-50/20 border-l border-blue-100 text-slate-700">
+                                    {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
+                                  </td>
+                                  <td className="p-2.5 text-right font-mono bg-blue-50/20 text-slate-800">
+                                    {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
+                                  </td>
+                                  <td className="p-2.5 text-right font-mono bg-emerald-50/20 border-l border-emerald-100 text-slate-700">
+                                    {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
+                                  </td>
+                                  <td className="p-2.5 text-right font-mono bg-emerald-50/20 text-slate-800">
+                                    {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
+                                  </td>
+                                  <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200">
+                                    ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                                  </td>
+                                </>}
                               </tr>
                             );
                           })}
@@ -995,7 +1005,7 @@ export default function DocumentDetailPage() {
             </div>
 
             {/* Financial Summary & Commercial Terms */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className={`grid grid-cols-1 ${showCosts ? 'md:grid-cols-2' : ''} gap-6`}>
               {/* Terms */}
               <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-3 text-xs">
                 <h4 className="font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2">
@@ -1026,7 +1036,7 @@ export default function DocumentDetailPage() {
               </div>
 
               {/* Calculations breakdown */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-2.5 text-xs">
+              {showCosts && <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-2.5 text-xs">
                 <div className="flex justify-between py-1 border-b border-slate-100">
                   <span className="text-slate-600">ค่าใช้จ่ายทั้งหมด (Subtotal):</span>
                   <span className="font-mono font-bold text-slate-800">
@@ -1034,14 +1044,14 @@ export default function DocumentDetailPage() {
                   </span>
                 </div>
 
-                <div className="flex justify-between py-1 border-b border-slate-100">
+                {showProfit && <div className="flex justify-between py-1 border-b border-slate-100">
                   <span className="text-slate-600">
                     ค่าดำเนินการและผลกำไร ({activeRev?.overheadRate || 10}%):
                   </span>
                   <span className="font-mono font-bold text-slate-800">
                     ฿{(activeRev?.overheadAmount || 0)?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                   </span>
-                </div>
+                </div>}
 
                 <div className="flex justify-between py-1 border-b border-slate-100">
                   <span className="text-slate-600">ราคารวมทั้งหมด (Total Before VAT):</span>
@@ -1067,7 +1077,7 @@ export default function DocumentDetailPage() {
                 <div className="p-2.5 rounded bg-blue-50 border border-blue-200 text-blue-950 font-medium text-center">
                   ({activeRev?.thaiBahtText})
                 </div>
-              </div>
+                </div>}
             </div>
 
             {/* Signature Boxes (Matching authentic print format) */}
@@ -1076,13 +1086,13 @@ export default function DocumentDetailPage() {
                 <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
                   ผู้ลงนามในเอกสารและลายเซ็นดิจิทัล (Signatures)
                 </h4>
-                <Link
+                {canEditDocument && <Link
                   href={`/documents/${id}/edit`}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>แก้ไขผู้ลงนาม/วันที่/ลายเซ็น</span>
-                </Link>
+                </Link>}
               </div>
 
               <div className="border border-slate-800 grid grid-cols-1 md:grid-cols-3 text-center text-xs divide-y md:divide-y-0 md:divide-x divide-slate-800 bg-white">
@@ -1302,13 +1312,13 @@ export default function DocumentDetailPage() {
                 </p>
               </div>
 
-              <Link
+              {canEditDocument && <Link
                 href={`/documents/${id}/edit`}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 แก้ไขเพื่อรัน Revision ถัดไป
-              </Link>
+              </Link>}
             </div>
 
             <div className="space-y-4">
@@ -1330,9 +1340,9 @@ export default function DocumentDetailPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-blue-900 text-sm">
+                      {showCosts && <span className="font-mono font-bold text-blue-900 text-sm">
                         ฿{rev.grandTotal?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                      </span>
+                      </span>}
                       <button
                         onClick={() => {
                           setSelectedRevisionId(rev.id);

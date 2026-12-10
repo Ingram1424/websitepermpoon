@@ -23,11 +23,24 @@ export async function middleware(request: NextRequest) {
   // CSRF defence in depth: state-changing API calls must come from our own origin.
   if (pathname.startsWith('/api/') && UNSAFE_METHODS.has(request.method)) {
     const origin = request.headers.get('origin');
+    const secFetchSite = request.headers.get('sec-fetch-site');
+    if (secFetchSite === 'cross-site') {
+      return NextResponse.json({ error: 'Forbidden (cross-origin request)' }, { status: 403 });
+    }
     if (origin && origin !== request.nextUrl.origin) {
-      const host = request.headers.get('host');
+      const reqHost = (request.headers.get('host') ?? '').split(',')[0].trim().replace(/:(80|443)$/, '');
+      const fwdHost = (request.headers.get('x-forwarded-host') ?? request.headers.get('x-original-host') ?? '').split(',')[0].trim().replace(/:(80|443)$/, '');
+      const effectiveHost = fwdHost || reqHost;
       let originHost = '';
       try { originHost = new URL(origin).host; } catch { /* invalid origin */ }
-      if (!host || originHost !== host) {
+      const localOriginMatch = originHost.match(/^(?:localhost|127\.0\.0\.1):(\d+)$/);
+      const localHostMatch = effectiveHost.match(/^(?:localhost|127\.0\.0\.1):(\d+)$/);
+      // VS Code Dev Tunnels may rewrite Origin to http://localhost:<port> while keeping X-Forwarded-Host as *-<port>.*.devtunnels.ms (or vice versa).
+      const devTunnelSameOrigin =
+        (!!localOriginMatch && fwdHost.endsWith('.devtunnels.ms') && fwdHost.includes(`-${localOriginMatch[1]}.`)) ||
+        (!!localHostMatch && originHost.endsWith('.devtunnels.ms') && originHost.includes(`-${localHostMatch[1]}.`));
+      if (!originHost || (originHost !== effectiveHost && !devTunnelSameOrigin)) {
+        console.warn('[csrf] blocked', { origin, reqHost, fwdHost, sfs: secFetchSite });
         return NextResponse.json({ error: 'Forbidden (cross-origin request)' }, { status: 403 });
       }
     }

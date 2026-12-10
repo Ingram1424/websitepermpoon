@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { canManageProjects } from '@/lib/roles';
+import { projectAccessWhere, redactFinancialData } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,7 +71,7 @@ export async function GET(request: Request) {
     }
 
     const projects = await prisma.project.findMany({
-      where,
+      where: { AND: [where, projectAccessWhere(currentUser)] },
       orderBy: { createdAt: 'desc' },
       include: {
         customer: { select: { id: true, name: true, phone: true } },
@@ -78,7 +80,7 @@ export async function GET(request: Request) {
       },
     });
 
-    return NextResponse.json({ projects });
+    return NextResponse.json({ projects: redactFinancialData(projects, currentUser.role) });
   } catch (error) {
     console.error('Fetch projects error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการโหลดโครงการ' }, { status: 500 });
@@ -90,6 +92,9 @@ export async function POST(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถสร้างโครงการได้' }, { status: 403 });
     }
 
     const body = await request.json();

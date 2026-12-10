@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { canManageDocuments, canViewAllDocumentTypes } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,6 +10,9 @@ export async function GET() {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canViewAllDocumentTypes(currentUser.role)) {
+      return NextResponse.json({ error: 'ไม่มีสิทธิ์เข้าถึง Template' }, { status: 403 });
     }
 
     const templates = await prisma.documentTemplate.findMany({
@@ -30,6 +34,9 @@ export async function POST(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageDocuments(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการ Template ได้' }, { status: 403 });
     }
 
     const body = await request.json();

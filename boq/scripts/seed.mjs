@@ -4,9 +4,20 @@
 //   SEED_RESET=1             (optional; wipe ALL existing data first — never use on production)
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
+import { createCipheriv, createHash, randomBytes } from 'crypto';
 
 const prisma = new PrismaClient();
+
+function encryptStoredPassword(plain) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 16 || !plain) return null;
+  const key = createHash('sha256').update(`${secret}:boq-pw-vault`).digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
 
 async function main() {
   if (process.env.SEED_RESET === '1') {
@@ -53,6 +64,7 @@ async function main() {
         username: 'admin',
         email: 'phoemphoon.pp@gmail.com',
         passwordHash: await bcrypt.hash(password, 12),
+        encryptedPassword: encryptStoredPassword(password),
         name: 'ผู้ดูแลระบบ (Admin)',
         role: 'admin',
         isActive: true,

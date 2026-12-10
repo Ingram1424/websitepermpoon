@@ -55,7 +55,7 @@ if (SECRET) {
 }
 
 // ---- API authN (handler-level, before DB)
-for (const p of ['/api/users', '/api/documents', '/api/customers', '/api/projects', '/api/settings', '/api/backup', '/api/dashboard/stats', '/api/templates']) {
+for (const p of ['/api/users', '/api/users/u1/password', '/api/documents', '/api/customers', '/api/projects', '/api/settings', '/api/sequences', '/api/backup', '/api/dashboard/stats', '/api/templates']) {
   r = await req(p);
   ok(`API ${p} unauthenticated -> 401/403`, r.status === 401 || r.status === 403, r.status);
 }

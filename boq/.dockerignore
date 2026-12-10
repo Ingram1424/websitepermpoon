@@ -8,4 +8,12 @@ node_modules
 npm-debug.log*
 public/uploads/*
 !public/uploads/.gitkeep
-scripts
+scripts/*
+!scripts/docker-start.mjs
+!scripts/seed.mjs
+.data
+prisma/sqlite
+*.db
+*.db-journal
+*.sqlite
+reference

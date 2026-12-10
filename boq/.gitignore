@@ -48,3 +48,8 @@ scratch/
 # local-only dev mode (SQLite file, generated schema, generated secrets)
 .data/
 prisma/sqlite/
+
+# runtime uploaded files & non-code reference docs
+public/uploads/*
+!public/uploads/.gitkeep
+reference/

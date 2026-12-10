@@ -4,6 +4,7 @@ import path from 'path';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { randomBytes } from 'crypto';
+import { canManageDocuments } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB
@@ -51,6 +52,9 @@ export async function POST(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageDocuments(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่อัปโหลดไฟล์เอกสารได้' }, { status: 403 });
     }
 
     const formData = await request.formData();

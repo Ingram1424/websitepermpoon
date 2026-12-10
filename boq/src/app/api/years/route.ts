@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { canManageProjects } from '@/lib/roles';
+import { projectAccessWhere } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +20,7 @@ export async function GET() {
 
     // 2. Also extract years from existing projects
     const projects = await prisma.project.findMany({
+      where: projectAccessWhere(currentUser),
       select: { createdAt: true, projectYear: true, projectCode: true },
     });
 
@@ -59,6 +62,9 @@ export async function POST(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการปีโครงการได้' }, { status: 403 });
     }
 
     const body = await request.json();

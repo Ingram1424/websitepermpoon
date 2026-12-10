@@ -9,12 +9,15 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  username     String   @unique
-  email        String   @unique
-  passwordHash String
-  name         String
-  role         String   @default("staff") // "admin" | "staff"
+  id                String   @id @default(uuid())
+  username          String   @unique
+  email             String   @unique
+  passwordHash      String
+  encryptedPassword String?
+  name              String
+  role         String   @default("staff")
+  customerId   String?
+  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   avatarUrl    String?
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
@@ -25,6 +28,7 @@ model User {
   createdRevisions DocumentRevision[] @relation("RevisionCreator")
   templates        DocumentTemplate[]
   auditLogs        AuditLog[]
+  projectMemberships ProjectMember[]
 }
 
 model Customer {
@@ -42,6 +46,7 @@ model Customer {
 
   projects  Project[]
   documents Document[]
+  users     User[]
 }
 
 model Location {
@@ -75,6 +80,19 @@ model Project {
 
   locations Location[]
   documents Document[]
+  members   ProjectMember[]
+}
+
+model ProjectMember {
+  userId    String
+  projectId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([userId, projectId])
+  @@index([projectId])
 }
 
 model Document {
@@ -260,6 +278,8 @@ model CompanySettings {
   email                   String   @default("phoemphoon.pp@gmail.com")
   website                 String   @default("www.phoemphoon.com")
   logoUrl                 String?
+  signatureUrl            String?
+  approverName            String?
   quotationPrefix         String   @default("PP")
   boqPrefix               String   @default("PP")
   defaultVatRate          Float    @default(7.0)

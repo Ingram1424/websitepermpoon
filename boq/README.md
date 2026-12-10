@@ -69,6 +69,19 @@ npm start
 
 เปิดเว็บเบราว์เซอร์ไปที่: `http://127.0.0.1:30430` (หรือ Port ที่ตั้งค่าไว้)
 
+### บัญชีทดสอบในเครื่อง (Admin/Staff)
+
+สร้างบัญชีตัวอย่างสำหรับ Admin, Staff, PM, Accounting, PE, Tech และ Customer โดยใช้รหัสผ่านชั่วคราวเดียวกันสำหรับทดสอบในเครื่อง:
+
+```powershell
+$env:LOCAL_TEST_PASSWORD = '1234'
+npm.cmd run local:test-setup
+Remove-Item Env:LOCAL_TEST_PASSWORD
+```
+
+คำสั่งนี้เขียนข้อมูลเฉพาะฐานข้อมูล SQLite ใน `.data/boq-local.db` และจะปฏิเสธการสร้างบัญชีทดสอบใน production ห้ามใช้บัญชีเหล่านี้บนระบบที่ deploy แล้ว
+บัญชี PM, Accounting, PE, Tech และ Customer เป็นเพียง persona ตัวอย่างที่ใช้สิทธิ์ Staff เพราะ BOQ ยังไม่มีสิทธิ์แยกตามบทบาทเหล่านี้ ชื่อผู้ใช้และรหัสผ่านถูกบันทึกใน `.data/admin-password.txt` ซึ่งถูก ignore โดย Git และไม่แสดงรหัสผ่านใน terminal
+
 ---
 
 ## 4. Environment Variables (`.env`)

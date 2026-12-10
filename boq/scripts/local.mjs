@@ -3,21 +3,31 @@
 //   node scripts/local.mjs setup   สร้าง schema/ตาราง/บัญชี admin (รันซ้ำได้ ไม่ทับข้อมูล)
 //   node scripts/local.mjs dev     setup + เปิด dev server  (127.0.0.1:30430)
 //   node scripts/local.mjs start   setup + build + เปิดแบบ production mode ในเครื่อง
-// secret/รหัสผ่านถูกสุ่มและเก็บใน .data/ (chmod 600, ไม่เข้า git) — ไม่พิมพ์ลง terminal
+// secret/รหัสผ่านถูกเก็บใน .data/ (ไม่เข้า git) — ไม่พิมพ์ลง terminal
 // ใช้เฉพาะ dev ในเครื่อง: production ต้องใช้ PostgreSQL (npm run db:migrate)
 import { spawnSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.join(root, '.data');
 const envFile = path.join(dataDir, 'local.env');
 const pwFile = path.join(dataDir, 'admin-password.txt');
 const sqliteDir = path.join(root, 'prisma', 'sqlite');
 const sqliteSchema = path.join(sqliteDir, 'schema.prisma');
+const prismaCli = path.join(root, 'node_modules', 'prisma', 'build', 'index.js');
+const nextCli = path.join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
 const mode = process.argv[2] || 'dev';
 const PORT = process.env.PORT || '30430';
+
+if (mode === 'test-setup' && process.env.NODE_ENV === 'production') {
+  throw new Error('Local test users cannot be seeded from a production environment.');
+}
+if (mode === 'test-setup' && !process.env.LOCAL_TEST_PASSWORD) {
+  throw new Error('Set LOCAL_TEST_PASSWORD before creating local test users.');
+}
 
 fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
@@ -29,7 +39,8 @@ if (!fs.existsSync(pwFile)) {
   fs.writeFileSync(pwFile, randomBytes(9).toString('base64url') + '9a\n', { mode: 0o600 });
 }
 const jwt = fs.readFileSync(envFile, 'utf8').match(/^JWT_SECRET=(.+)$/m)[1];
-const adminPassword = fs.readFileSync(pwFile, 'utf8').trim();
+const passwordFile = fs.readFileSync(pwFile, 'utf8').trim();
+const adminPassword = passwordFile.match(/^admin=(.+)$/m)?.[1] || passwordFile;
 
 // 2) SQLite schema generated from the single source schema (Postgres)
 let schema = fs.readFileSync(path.join(root, 'prisma', 'schema.prisma'), 'utf8');
@@ -45,8 +56,10 @@ const env = {
   DATABASE_URL: `file:${path.join(dataDir, 'boq-local.db')}`,
   JWT_SECRET: jwt,
   SEED_ADMIN_PASSWORD: adminPassword,
+  LOCAL_TEST_PASSWORD: process.env.LOCAL_TEST_PASSWORD || '',
   PORT,
   HOST: '127.0.0.1',
+  NODE_ENV: mode === 'start' ? 'production' : 'development',
 };
 
 const run = (cmd, args) => {
@@ -55,12 +68,16 @@ const run = (cmd, args) => {
 };
 
 console.log('[local] generate client (sqlite) + create tables + seed');
-run('npx', ['prisma', 'generate', '--schema', sqliteSchema]);
-run('npx', ['prisma', 'db', 'push', '--schema', sqliteSchema, '--skip-generate']);
+run(process.execPath, [prismaCli, 'generate', '--schema', sqliteSchema]);
+run(process.execPath, [prismaCli, 'db', 'push', '--schema', sqliteSchema, '--skip-generate']);
 run('node', ['scripts/seed.mjs']);
+if (mode === 'test-setup') {
+  run('node', ['scripts/seed-local-test-users.mjs']);
+  process.exit(0);
+}
 console.log(`[local] ready. username: admin   password file: ${path.relative(root, pwFile)}  (cat it yourself)`);
 
 if (mode === 'setup') process.exit(0);
-if (mode === 'start') run('npx', ['next', 'build']);
-const next = spawn('npx', ['next', mode === 'start' ? 'start' : 'dev', '-H', '127.0.0.1', '-p', PORT], { cwd: root, env: { ...env, NODE_ENV: mode === 'start' ? 'production' : 'development' }, stdio: 'inherit' });
+if (mode === 'start') run(process.execPath, [nextCli, 'build']);
+const next = spawn(process.execPath, [nextCli, mode === 'start' ? 'start' : 'dev', '-H', '127.0.0.1', '-p', PORT], { cwd: root, env: { ...env, NODE_ENV: mode === 'start' ? 'production' : 'development' }, stdio: 'inherit' });
 next.on('exit', (c) => process.exit(c ?? 0));

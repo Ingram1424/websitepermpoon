@@ -36,6 +36,7 @@ ok('AUTH cookie is HttpOnly + SameSite', /HttpOnly/i.test(r.headers.get('set-coo
 ok('AUTH login response has no passwordHash', !JSON.stringify(r.json).includes('passwordHash'));
 r = await admin.call('GET', '/api/auth/me');
 ok('AUTH /me returns admin', r.status === 200 && r.json?.user?.username === 'admin', JSON.stringify(r.json));
+const adminUserId = r.json?.user?.id;
 
 // ---------- Pages with a real session
 for (const p of ['/', '/documents', '/documents/new', '/customers', '/projects', '/templates', '/users', '/settings']) {
@@ -118,6 +119,9 @@ r = await admin.call('GET', `/api/documents/${doc?.id}`);
 const ver = r.json?.document?.version;
 r = await admin.call('PUT', `/api/documents/${doc?.id}`, { title: 'ZZ-E2E แก้ไขครั้งที่ 1', expectedVersion: ver });
 ok('LOCK update with current version -> 200', r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+r = await admin.call('GET', `/api/documents/${doc?.id}`);
+const afterPartialUpdate = r.json?.document?.revisions?.[0];
+ok('LOCK partial update preserves BOQ rows and totals', r.status === 200 && afterPartialUpdate?.grandTotal > 0 && JSON.stringify(afterPartialUpdate).includes('materialPrice'), `${r.status} total=${afterPartialUpdate?.grandTotal}`);
 r = await admin.call('PUT', `/api/documents/${doc?.id}`, { title: 'ZZ-E2E แก้ทับ', expectedVersion: ver });
 ok('LOCK stale version -> 409 conflict', r.status === 409, r.status);
 
@@ -145,18 +149,106 @@ r = await admin.call('POST', '/api/users', { username: 'zz_staff', email: 'zz_st
 ok('USER weak password rejected', r.status === 400, r.status);
 const staffPw = 'Staff-pass-2026x';
 r = await admin.call('POST', '/api/users', { username: 'zz_staff', email: 'zz_staff@test.invalid', name: 'ZZ Staff', password: staffPw, role: 'staff' });
-ok('USER create staff w/ strong password', r.status === 200 || r.status === 201, `${r.status} ${JSON.stringify(r.json)}`);
+ok('USER create Staff', r.status === 200 && r.json?.user?.role === 'staff', `${r.status} ${JSON.stringify(r.json)}`);
+const staffUser = r.json?.user;
 const staff = new Session();
 r = await staff.call('POST', '/api/auth/login', { username: 'zz_staff', password: staffPw });
-ok('USER staff can login', r.status === 200, r.status);
-r = await staff.call('GET', '/api/backup');
-ok('ROLE staff cannot download backup (403)', r.status === 403, r.status);
+ok('USER Staff can login', r.status === 200, r.status);
+r = await staff.call('GET', `/api/documents/${doc?.id}`);
+const staffRevision = r.json?.document?.revisions?.[0];
+ok('ROLE Staff can read BOQ and financial details', r.status === 200 && typeof staffRevision?.grandTotal === 'number' && JSON.stringify(staffRevision).includes('materialPrice'), `${r.status} ${JSON.stringify(staffRevision).slice(0, 180)}`);
+r = await staff.call('POST', '/api/documents', { ...docBody, title: 'ZZ-E2E Staff-created quotation' });
+const staffDoc = r.json?.document;
+ok('ROLE Staff can create document', r.status === 200 && staffDoc?.id, `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+r = await staff.call('GET', `/api/documents/${staffDoc?.id}`);
+ok('ROLE Staff can read back created document', r.status === 200 && r.json?.document?.id === staffDoc?.id, r.status);
+r = await staff.call('POST', `/api/documents/${staffDoc?.id}/revisions`, { revisionReason: 'Staff revision', categories: [{ name: '1. งานประปา', items }] });
+ok('ROLE Staff can create revision', r.status === 200 || r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+r = await staff.call('GET', `/api/documents/${staffDoc?.id}/compare`);
+ok('ROLE Staff can compare revisions', r.status === 200, r.status);
+r = await staff.call('GET', `/documents/${staffDoc?.id}/print`);
+ok('ROLE Staff can open printable document', r.status === 200, r.status);
+r = await staff.call('GET', `/api/documents/${staffDoc?.id}`);
+const staffVersion = r.json?.document?.version;
+r = await staff.call('PUT', `/api/documents/${staffDoc?.id}`, { title: 'ZZ-E2E Staff-edited quotation', expectedVersion: staffVersion });
+ok('ROLE Staff can edit saved document', r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 100)}`);
+r = await staff.call('GET', '/api/users');
+ok('ROLE Staff cannot list users', r.status === 403, r.status);
 r = await staff.call('POST', '/api/users', { username: 'zz_x', email: 'x@test.invalid', name: 'x', password: 'Another-pass-1x', role: 'admin' });
-ok('ROLE staff cannot create users', r.status === 403 || r.status === 401, r.status);
+ok('ROLE Staff cannot create users', r.status === 403, r.status);
+r = await staff.call('PUT', '/api/users', { id: adminUserId, role: 'staff' });
+ok('ROLE Staff cannot modify another account', r.status === 403, r.status);
 r = await staff.call('PUT', '/api/settings', { companyNameTh: 'hacked' });
-ok('ROLE staff cannot change settings', r.status === 403, r.status);
-r = await staff.call('GET', '/api/documents');
-ok('ROLE staff can read documents', r.status === 200, r.status);
+ok('ROLE Staff cannot change company settings', r.status === 403, r.status);
+r = await staff.call('PUT', '/api/sequences', { docType: 'BOQ', year: new Date().getFullYear(), currentSequence: 10 });
+ok('ROLE Staff cannot change document sequence', r.status === 403, r.status);
+r = await staff.call('GET', `/api/users/${staffUser?.id}/password`);
+ok('ROLE Staff cannot reveal user password', r.status === 403, r.status);
+r = await staff.call('GET', '/api/backup');
+ok('ROLE Staff cannot download backup', r.status === 403, r.status);
+r = await staff.call('DELETE', `/api/projects/${proj?.id}`);
+ok('ROLE Staff cannot delete project', r.status === 403, r.status);
+
+r = await admin.call('PUT', '/api/settings', {
+  logoUrl: '/uploads/test-logo.png',
+  signatureUrl: '/uploads/test-sig.png',
+  approverName: 'ผู้มีอำนาจลงนามทดสอบ',
+});
+ok('ADMIN can save logo, signature, and approverName in settings', r.status === 200 && r.json?.settings?.signatureUrl === '/uploads/test-sig.png' && r.json?.settings?.approverName === 'ผู้มีอำนาจลงนามทดสอบ', `${r.status} ${JSON.stringify(r.json?.settings)}`);
+r = await admin.call('PUT', '/api/sequences', { docType: 'BOQ', year: new Date().getFullYear(), currentSequence: 50 });
+ok('ADMIN can update document sequence floor', r.status === 200 && /-051$/.test(r.json?.nextNumber || ''), JSON.stringify(r.json));
+await admin.call('PUT', '/api/sequences', { docType: 'BOQ', year: new Date().getFullYear(), currentSequence: 0 });
+
+r = await staff.call('POST', '/api/customers', { name: 'ZZ-E2E Staff customer' });
+const staffCustomer = r.json?.customer;
+ok('ROLE Staff can add customer', r.status === 200 && staffCustomer?.id, `${r.status} ${JSON.stringify(r.json)}`);
+r = await staff.call('PUT', '/api/customers', { id: staffCustomer?.id, name: 'ZZ-E2E Staff customer edited' });
+ok('ROLE Staff can edit customer', r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 100)}`);
+r = await staff.call('DELETE', `/api/customers?id=${staffCustomer?.id}`);
+ok('ROLE Staff cannot delete customer', r.status === 403, r.status);
+r = await staff.call('POST', '/api/locations', { name: 'ZZ-E2E Staff hospital', projectId: proj?.id });
+const staffLocation = r.json?.location;
+ok('ROLE Staff can add hospital/location', r.status === 200 && staffLocation?.id, `${r.status} ${JSON.stringify(r.json)}`);
+r = await staff.call('PUT', '/api/locations', { id: staffLocation?.id, name: 'ZZ-E2E Staff hospital edited' });
+ok('ROLE Staff can edit hospital/location', r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 100)}`);
+r = await staff.call('DELETE', `/api/locations?id=${staffLocation?.id}`);
+ok('ROLE Staff cannot delete hospital/location', r.status === 403, r.status);
+
+r = await admin.call('GET', '/api/users');
+const listedUser = (r.json?.users || []).find((u) => u.id === staffUser?.id);
+ok('ADMIN user list excludes password hashes', r.status === 200 && listedUser && !('passwordHash' in listedUser) && !('encryptedPassword' in listedUser) && !('password' in listedUser), r.status);
+r = await admin.call('GET', `/api/users/${staffUser?.id}/password`);
+ok('ADMIN can reveal initial staff password via vault endpoint', r.status === 200 && r.json?.password === staffPw, JSON.stringify(r.json));
+const resetPw = 'Admin-reset-2026x';
+r = await admin.call('PUT', '/api/users', { id: staffUser?.id, password: resetPw });
+ok('ADMIN can reset Staff password', r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 100)}`);
+r = await admin.call('GET', `/api/users/${staffUser?.id}/password`);
+ok('ADMIN can reveal updated staff password via vault endpoint', r.status === 200 && r.json?.password === resetPw, JSON.stringify(r.json));
+const resetSession = new Session();
+r = await resetSession.call('POST', '/api/auth/login', { username: 'zz_staff', password: resetPw });
+ok('ADMIN password reset permits new password login', r.status === 200, r.status);
+r = await resetSession.call('PUT', '/api/users', { id: staffUser?.id, name: 'ZZ Staff updated', password: 'Staff-updated-2026x', currentPassword: 'wrong-password-1' });
+ok('USER self password change requires correct current password', r.status === 400, r.status);
+r = await resetSession.call('PUT', '/api/users', { id: staffUser?.id, name: 'ZZ Staff updated', password: 'Staff-updated-2026x', currentPassword: resetPw });
+ok('USER self password change succeeds with current password', r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 100)}`);
+
+r = await admin.call('GET', '/api/dashboard/stats');
+const allStats = r.json?.stats;
+const breakdown = r.json?.staffBreakdown || [];
+r = await admin.call('GET', `/api/dashboard/stats?user=${staffUser?.id}`);
+ok('DASHBOARD Admin can filter document counts and totals by employee', r.status === 200 && r.json?.stats?.total === 1 && r.json?.stats?.total < allStats?.total && typeof r.json?.stats?.totalAmount === 'number' && breakdown.some((b) => b.userId === staffUser?.id), JSON.stringify({ stats: r.json?.stats, breakdownCount: breakdown.length }));
+
+const disposablePw = 'Disposable-2026x';
+r = await admin.call('POST', '/api/users', { username: 'zz_disposable', email: 'zz_disposable@test.invalid', name: 'ZZ Disposable', password: disposablePw, role: 'staff' });
+const disposableUser = r.json?.user;
+r = await staff.call('DELETE', '/api/users', { id: disposableUser?.id });
+ok('ROLE Staff cannot delete user', r.status === 403, r.status);
+r = await admin.call('DELETE', '/api/users', { id: disposableUser?.id });
+ok('ADMIN can delete unreferenced account', r.status === 200 && r.json?.success, `${r.status} ${JSON.stringify(r.json)}`);
+r = await admin.call('DELETE', '/api/users', { id: staffUser?.id });
+ok('ADMIN cannot delete account with document history', r.status === 409, `${r.status} ${JSON.stringify(r.json)}`);
+r = await admin.call('DELETE', '/api/users', { id: adminUserId });
+ok('ADMIN cannot delete own account', r.status === 400, r.status);
 
 // ---------- Backup content
 r = await admin.call('GET', '/api/backup');

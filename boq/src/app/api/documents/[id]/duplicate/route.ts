@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { generateDocumentNumber } from '@/lib/sequence';
 import { recordAuditLog } from '@/lib/audit';
+import { canManageDocuments } from '@/lib/roles';
+import { documentAccessWhere } from '@/lib/permissions';
 
 export async function POST(
   request: Request,
@@ -13,10 +15,13 @@ export async function POST(
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    if (!canManageDocuments(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถทำสำเนาเอกสารได้' }, { status: 403 });
+    }
 
     const { id } = params;
-    const sourceDoc = await prisma.document.findUnique({
-      where: { id },
+    const sourceDoc = await prisma.document.findFirst({
+      where: { id, ...documentAccessWhere(currentUser) },
       include: {
         revisions: {
           orderBy: { revisionNumber: 'desc' },

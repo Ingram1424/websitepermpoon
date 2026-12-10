@@ -67,3 +67,14 @@ test("bots: scanner paths are recognised, real site paths are not", () => {
   for (const p of ["/.env", "/.git/config", "/wp-login.php", "/wp-admin/setup.php", "/phpmyadmin/", "/xmlrpc.php", "/backup.sql", "/site.zip", "/cgi-bin/test", "/actuator/env", "/a/../../etc/passwd", "/config.json"]) assert.equal(isScannerPath(p), true, p);
   for (const p of ["/", "/projects", "/contact", "/admin", "/health", "/robots.txt", "/sitemap.xml", "/photos/hero.jpg", "/photos/card/service1_construction.jpg", "/media/u-123.png", "/api/content", "/manifest.webmanifest"]) assert.equal(isScannerPath(p), false, p);
 });
+
+test("proxy crossSite: allows same-origin and devtunnel forwarded requests, rejects cross-site", async () => {
+  const { crossSite } = await import("../lib/backend");
+  const req = (h: Record<string, string>) => new Request("http://127.0.0.1:30433/api/admin/login", { method: "POST", headers: h });
+  assert.equal(crossSite(req({ origin: "http://127.0.0.1:30433", host: "127.0.0.1:30433" })), false);
+  assert.equal(crossSite(req({ origin: "https://cjtsh0k9-30433.asse.devtunnels.ms", "x-forwarded-host": "cjtsh0k9-30433.asse.devtunnels.ms, 127.0.0.1:30433", host: "127.0.0.1:30433" })), false);
+  assert.equal(crossSite(req({ origin: "https://cjtsh0k9-30433.asse.devtunnels.ms", host: "localhost:30433" })), false);
+  assert.equal(crossSite(req({ origin: "http://localhost:30433", "x-forwarded-host": "cjtsh0k9-30433.asse.devtunnels.ms", host: "localhost:30433", "sec-fetch-site": "same-origin" })), false);
+  assert.equal(crossSite(req({ origin: "https://evil.example", host: "127.0.0.1:30433" })), true);
+  assert.equal(crossSite(req({ origin: "https://cjtsh0k9-30433.asse.devtunnels.ms", host: "127.0.0.1:30433", "sec-fetch-site": "cross-site" })), true);
+});

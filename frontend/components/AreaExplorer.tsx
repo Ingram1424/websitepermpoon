@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { PageContent } from "@/lib/content";
 import { Reveal } from "./Motion";
+import MapFrame from "./MapFrame";
 
 /** "ชลบุรี (พัทยา/ศรีราชา)" -> search text for the map. Entries that are not a place name ("อื่นๆ ตามตกลง") return null. */
 function query(place: string): string | null {
@@ -17,10 +18,19 @@ export default function AreaExplorer({ areas, officeMap }: { areas: PageContent[
   const src = q
     ? `https://maps.google.com/maps?q=${encodeURIComponent(q)}&hl=th&output=embed`
     : `https://maps.google.com/maps?q=${officeMap.lat},${officeMap.lng}&z=9&hl=th&output=embed`;
+  const externalHref = q
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`
+    : `https://www.google.com/maps/search/?api=1&query=${officeMap.lat}%2C${officeMap.lng}`;
   return (
     <div className="grid items-stretch gap-6 lg:grid-cols-5">
       <Reveal className="sheet overflow-hidden bg-white p-2 lg:col-span-2">
-        <iframe key={src} title={place ? `แผนที่ ${place}` : "แผนที่พื้นที่ให้บริการ กรุงเทพมหานครและปริมณฑล"} src={src} loading="lazy" referrerPolicy="no-referrer-when-downgrade" allowFullScreen className="h-[340px] w-full border-0 sm:h-[420px] lg:h-full lg:min-h-[520px]" />
+        <MapFrame
+          src={src}
+          title={place ? `แผนที่ ${place}` : "แผนที่พื้นที่ให้บริการ กรุงเทพมหานครและปริมณฑล"}
+          label={place ?? "พื้นที่ให้บริการ"}
+          externalHref={externalHref}
+          className="h-[340px] w-full rounded-lg sm:h-[420px] lg:h-full lg:min-h-[520px]"
+        />
       </Reveal>
       <div className="grid gap-6 lg:col-span-3">
         {areas.map((a, i) => (

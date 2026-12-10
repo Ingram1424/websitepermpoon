@@ -35,6 +35,7 @@ import { SignaturePadModal } from '@/components/SignaturePadModal';
 import { ExcelImportModal } from '@/components/ExcelImportModal';
 import { ExcelBoqGrid, ExcelBoqRow, createEmptyExcelRow } from '@/components/ExcelBoqGrid';
 import { categoriesToExcelRows, excelRowsToCategories } from '@/lib/excelBoqMapper';
+import { canManageDocuments } from '@/lib/roles';
 
 interface BoqItemInput {
   id?: string;
@@ -312,6 +313,7 @@ function NewDocumentForm() {
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
+    if (user && !canManageDocuments(user.role)) router.replace('/documents');
     if (user && !preparedBy) {
       setPreparedBy(user.name);
     }
@@ -324,13 +326,20 @@ function NewDocumentForm() {
         fetch('/api/customers').then((r) => r.json()),
         fetch('/api/locations').then((r) => r.json()),
         fetch('/api/templates').then((r) => r.json()),
-      ]).then(([p, c, l, t]) => {
+        fetch('/api/settings').then((r) => r.json()).catch(() => ({})),
+      ]).then(([p, c, l, t, s]) => {
         const projs = p.projects || [];
         const custs = c.customers || [];
         setProjects(projs);
         setCustomers(custs);
         setLocations(l.locations || []);
         setTemplates(t.templates || []);
+        if (s?.settings?.signatureUrl && !approvedSignatureUrl) {
+          setApprovedSignatureUrl(s.settings.signatureUrl);
+        }
+        if (s?.settings?.approverName) {
+          setApprovedBy(s.settings.approverName);
+        }
 
         const initialProjId = searchParams.get('projectId');
         if (initialProjId) {
@@ -788,7 +797,16 @@ function NewDocumentForm() {
     isCustomDocNumber ||
     sitePhotos.length > 0 ||
     attachmentUrl ||
-    excelRows.some((r) => r.description.trim() || r.quantity || r.materialPrice || r.laborPrice)
+    excelRows.some((r) => {
+      const description = r.description.trim();
+      if (r.rowType === 'category') return Boolean(description);
+      return (
+        (description !== '' && description !== '-') ||
+        (String(r.quantity).trim() !== '' && String(r.quantity).trim() !== '1') ||
+        (r.unit.trim() !== '' && r.unit !== 'JOB') ||
+        Boolean(String(r.materialPrice).trim() || String(r.laborPrice).trim())
+      );
+    })
   );
 
   useEffect(() => {
@@ -802,7 +820,9 @@ function NewDocumentForm() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isFormDirty, saving]);
 
-  if (loading || !user) return <div className="p-8 text-center text-slate-400">กำลังโหลด...</div>;
+  if (loading || !user || !canManageDocuments(user.role)) {
+    return <div className="p-8 text-center text-slate-400">กำลังโหลด...</div>;
+  }
 
   return (
     <div className="flex-1 flex flex-col pb-24">

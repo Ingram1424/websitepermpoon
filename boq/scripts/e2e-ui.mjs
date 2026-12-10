@@ -49,12 +49,9 @@ await shot('03-new-document');
 // --- add a customer through the UI
 await page.goto(BASE + '/customers'); await page.waitForLoadState('networkidle').catch(() => {});
 const cname = 'ZZ-UI ลูกค้าทดสอบ ' + Date.now();
-const addBtn = page.getByRole('button', { name: /เพิ่ม/ }).first();
-await addBtn.click();
-await page.waitForTimeout(400);
-const nameInput = page.locator('input[type="text"]').first();
+const nameInput = page.getByPlaceholder('พิมพ์ชื่อลูกค้า เช่น ลูกค้าเพชรเวช');
 await nameInput.fill(cname);
-await page.getByRole('button', { name: /บันทึก|เพิ่มลูกค้า|ยืนยัน/ }).last().click();
+await page.getByRole('button', { name: /เพิ่มรายชื่อ/ }).click();
 await page.waitForTimeout(1200);
 ok('UI customer: created and listed', (await page.locator('body').innerText()).includes(cname));
 await shot('04-customers');

@@ -5,6 +5,9 @@ import { calculateDocumentTotals } from '@/lib/calculations';
 import { thaiBahtText } from '@/lib/bahttext';
 import { recordAuditLog } from '@/lib/audit';
 import { parseOptionalDate } from '@/lib/dateUtils';
+import { canManageDocuments } from '@/lib/roles';
+import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
+import { canViewCosts, canViewProfit } from '@/lib/roles';
 
 export async function GET(
   request: Request,
@@ -17,8 +20,8 @@ export async function GET(
     }
 
     const { id } = params;
-    const document = await prisma.document.findUnique({
-      where: { id },
+    const document = await prisma.document.findFirst({
+      where: { id, ...documentAccessWhere(currentUser) },
       include: {
         project: {
           select: {
@@ -64,7 +67,13 @@ export async function GET(
       return NextResponse.json({ error: 'ไม่พบเอกสารนี้ในระบบ' }, { status: 404 });
     }
 
-    return NextResponse.json({ document });
+    return NextResponse.json({
+      document: {
+        ...redactFinancialData(document, currentUser.role),
+        financialsHidden: !canViewCosts(currentUser.role),
+        profitHidden: !canViewProfit(currentUser.role),
+      },
+    });
   } catch (error) {
     console.error('Get document detail error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการโหลดข้อมูลเอกสาร' }, { status: 500 });
@@ -79,6 +88,9 @@ export async function PUT(
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageDocuments(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถแก้ไขเอกสารได้' }, { status: 403 });
     }
 
     const { id } = params;
@@ -121,12 +133,12 @@ export async function PUT(
       paymentTerms,
       executionDuration,
       warrantyDuration,
-      overheadRate = 10.0,
-      vatRate = 7.0,
-      isVatIncluded = false,
-      discountType = 'PERCENT',
-      discountValue = 0,
-      categories = [],
+      overheadRate,
+      vatRate,
+      isVatIncluded,
+      discountType,
+      discountValue,
+      categories,
     } = body;
 
     const existingDoc = await prisma.document.findUnique({
@@ -154,17 +166,48 @@ export async function PUT(
       );
     }
 
+    const categoriesProvided = categories !== undefined;
+    if (categoriesProvided && !Array.isArray(categories)) {
+      return NextResponse.json({ error: 'รายการ BOQ ต้องอยู่ในรูปแบบที่ถูกต้อง' }, { status: 400 });
+    }
+
+    const targetRevision = await prisma.documentRevision.findFirst({
+      where: { documentId: id, ...(revisionId ? { id: revisionId } : {}) },
+      orderBy: { revisionNumber: 'desc' },
+      include: {
+        categories: {
+          orderBy: { orderIndex: 'asc' },
+          include: { items: { orderBy: { orderIndex: 'asc' } } },
+        },
+      },
+    });
+    if (revisionId && !targetRevision) {
+      return NextResponse.json({ error: 'ไม่พบ Revision ที่ต้องการแก้ไข' }, { status: 404 });
+    }
+
+    const calculationCategories = categoriesProvided ? categories : targetRevision?.categories ?? [];
+    const hasFinancialChanges =
+      categoriesProvided ||
+      ['grandTotal', 'vatRate', 'isVatIncluded', 'discountType', 'discountValue', 'overheadRate']
+        .some((key) => body[key] !== undefined);
+    const effectiveVatRate = vatRate !== undefined ? Number(vatRate) : targetRevision?.vatRate ?? 7;
+    const effectiveIsVatIncluded = isVatIncluded !== undefined ? Boolean(isVatIncluded) : targetRevision?.isVatIncluded ?? false;
+    const effectiveDiscountType = discountType ?? targetRevision?.discountType ?? 'PERCENT';
+    const numDiscountValue = discountValue !== undefined
+      ? Number(discountValue)
+      : targetRevision?.discountValue ?? 0;
+    const effectiveOverheadRate = overheadRate !== undefined ? Number(overheadRate) : targetRevision?.overheadRate ?? 10;
+
     // Validate discounts and items
-    const numDiscountValue = Number(discountValue) || 0;
-    if (numDiscountValue < 0) {
+    if (!Number.isFinite(numDiscountValue) || numDiscountValue < 0) {
       return NextResponse.json({ error: 'ส่วนลดต้องไม่เป็นค่าติดลบ' }, { status: 400 });
     }
-    if (discountType === 'PERCENT' && numDiscountValue > 100) {
+    if (effectiveDiscountType === 'PERCENT' && numDiscountValue > 100) {
       return NextResponse.json({ error: 'ส่วนลดเปอร์เซ็นต์ต้องไม่เกิน 100%' }, { status: 400 });
     }
 
     // Check negative quantities and prices
-    for (const cat of categories) {
+    for (const cat of calculationCategories) {
       for (const item of (cat.items || [])) {
         if (
           Number(item.quantity) < 0 ||
@@ -179,7 +222,7 @@ export async function PUT(
 
     // Calculate totals
     const allFlatItems: any[] = [];
-    categories.forEach((cat: any) => {
+    calculationCategories.forEach((cat: any) => {
       (cat.items || []).forEach((item: any) => {
         allFlatItems.push({
           quantity: Number(item.quantity) || 0,
@@ -191,7 +234,9 @@ export async function PUT(
     });
 
     let totals: any;
-    if (body.grandTotal !== undefined && body.grandTotal !== null && allFlatItems.length === 0) {
+    if (!hasFinancialChanges) {
+      totals = undefined;
+    } else if (body.grandTotal !== undefined && body.grandTotal !== null && allFlatItems.length === 0) {
       const g = Number(body.grandTotal) || 0;
       totals = {
         materialTotal: 0,
@@ -209,11 +254,11 @@ export async function PUT(
     } else {
       totals = calculateDocumentTotals({
         items: allFlatItems,
-        vatRate: Number(vatRate) || 0,
-        isVatIncluded: Boolean(isVatIncluded),
-        discountType: discountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
-        discountValue: Number(discountValue) || 0,
-        overheadRate: Number(overheadRate) || 0,
+        vatRate: effectiveVatRate,
+        isVatIncluded: effectiveIsVatIncluded,
+        discountType: effectiveDiscountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
+        discountValue: numDiscountValue,
+        overheadRate: effectiveOverheadRate,
       });
     }
 
@@ -275,120 +320,117 @@ export async function PUT(
       });
 
       // Target revision to update (default to the latest revision or given revisionId)
-      let targetRevId = revisionId;
-      if (!targetRevId) {
-        const latestRev = await tx.documentRevision.findFirst({
-          where: { documentId: id },
-          orderBy: { revisionNumber: 'desc' },
-        });
-        targetRevId = latestRev?.id;
-      }
+      const targetRevId = targetRevision?.id;
 
       if (targetRevId) {
         await tx.documentRevision.update({
           where: { id: targetRevId },
           data: {
-            documentDate: parsedDocDate.date ?? undefined,
-            expiryDate: parsedExpiryDate.date !== undefined ? parsedExpiryDate.date : null,
-            preparedBy: preparedBy !== undefined ? preparedBy : undefined,
-            preparedSignatureUrl: preparedSignatureUrl !== undefined ? preparedSignatureUrl : undefined,
-            preparedDate: parsedPreparedDate.date,
-            checkedBy: checkedBy !== undefined ? checkedBy : undefined,
-            checkedSignatureUrl: checkedSignatureUrl !== undefined ? checkedSignatureUrl : undefined,
-            checkedDate: parsedCheckedDate.date,
-            approvedBy: approvedBy !== undefined ? approvedBy : undefined,
-            approvedSignatureUrl: approvedSignatureUrl !== undefined ? approvedSignatureUrl : undefined,
-            approvedDate: parsedApprovedDate.date,
-            clientSignerName: clientSignerName !== undefined ? clientSignerName : undefined,
-            clientSignatureUrl: clientSignatureUrl !== undefined ? clientSignatureUrl : undefined,
-            clientSignedDate: parsedClientSignedDate.date,
-            attnName: attnName !== undefined ? attnName : undefined,
-            contactPerson: contactPerson !== undefined ? contactPerson : undefined,
-            contactPhone: contactPhone !== undefined ? contactPhone : undefined,
-            sitePhotoUrl: sitePhotoUrl !== undefined ? sitePhotoUrl : undefined,
-            attachmentUrl: attachmentUrl !== undefined ? (attachmentUrl || null) : undefined,
-            attachmentName: attachmentName !== undefined ? (attachmentName || null) : undefined,
-            attachmentSize: attachmentSize !== undefined ? (attachmentSize ? Number(attachmentSize) : null) : undefined,
-            notes: notes !== undefined ? notes : undefined,
-            paymentTerms: paymentTerms !== undefined ? paymentTerms : undefined,
-            executionDuration: executionDuration !== undefined ? executionDuration : undefined,
-            warrantyDuration: warrantyDuration !== undefined ? warrantyDuration : undefined,
-            vatRate: Number(vatRate) || 0,
-            isVatIncluded: Boolean(isVatIncluded),
-            discountType: discountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
-            discountValue: Number(discountValue) || 0,
-            overheadRate: Number(overheadRate) || 0,
-            overheadAmount: totals.overheadAmount,
-            subtotal: totals.subtotal,
-            discountAmount: totals.discountAmount,
-            totalBeforeVat: totals.totalBeforeVat,
-            vatAmount: totals.vatAmount,
-            grandTotal: totals.grandTotal,
-            thaiBahtText: totals.thaiBahtText,
+            ...(documentDate !== undefined ? { documentDate: parsedDocDate.date ?? undefined } : {}),
+            ...(expiryDate !== undefined ? { expiryDate: parsedExpiryDate.date } : {}),
+            ...(preparedBy !== undefined ? { preparedBy } : {}),
+            ...(preparedSignatureUrl !== undefined ? { preparedSignatureUrl } : {}),
+            ...(preparedDate !== undefined ? { preparedDate: parsedPreparedDate.date } : {}),
+            ...(checkedBy !== undefined ? { checkedBy } : {}),
+            ...(checkedSignatureUrl !== undefined ? { checkedSignatureUrl } : {}),
+            ...(checkedDate !== undefined ? { checkedDate: parsedCheckedDate.date } : {}),
+            ...(approvedBy !== undefined ? { approvedBy } : {}),
+            ...(approvedSignatureUrl !== undefined ? { approvedSignatureUrl } : {}),
+            ...(approvedDate !== undefined ? { approvedDate: parsedApprovedDate.date } : {}),
+            ...(clientSignerName !== undefined ? { clientSignerName } : {}),
+            ...(clientSignatureUrl !== undefined ? { clientSignatureUrl } : {}),
+            ...(clientSignedDate !== undefined ? { clientSignedDate: parsedClientSignedDate.date } : {}),
+            ...(attnName !== undefined ? { attnName } : {}),
+            ...(contactPerson !== undefined ? { contactPerson } : {}),
+            ...(contactPhone !== undefined ? { contactPhone } : {}),
+            ...(sitePhotoUrl !== undefined ? { sitePhotoUrl } : {}),
+            ...(attachmentUrl !== undefined ? { attachmentUrl: attachmentUrl || null } : {}),
+            ...(attachmentName !== undefined ? { attachmentName: attachmentName || null } : {}),
+            ...(attachmentSize !== undefined ? { attachmentSize: attachmentSize ? Number(attachmentSize) : null } : {}),
+            ...(notes !== undefined ? { notes } : {}),
+            ...(paymentTerms !== undefined ? { paymentTerms } : {}),
+            ...(executionDuration !== undefined ? { executionDuration } : {}),
+            ...(warrantyDuration !== undefined ? { warrantyDuration } : {}),
+            ...(totals ? {
+              vatRate: effectiveVatRate,
+              isVatIncluded: effectiveIsVatIncluded,
+              discountType: effectiveDiscountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
+              discountValue: numDiscountValue,
+              overheadRate: effectiveOverheadRate,
+              overheadAmount: totals.overheadAmount,
+              subtotal: totals.subtotal,
+              discountAmount: totals.discountAmount,
+              totalBeforeVat: totals.totalBeforeVat,
+              vatAmount: totals.vatAmount,
+              grandTotal: totals.grandTotal,
+              thaiBahtText: totals.thaiBahtText,
+            } : {}),
           },
         });
 
-        // Replace categories and items cleanly for this revision
-        await tx.boqCategory.deleteMany({
-          where: { revisionId: targetRevId },
-        });
-
-        for (let cIdx = 0; cIdx < categories.length; cIdx++) {
-          const catData = categories[cIdx];
-          const catItems = catData.items || [];
-          let catSubtotal = 0;
-
-          const category = await tx.boqCategory.create({
-            data: {
-              revisionId: targetRevId,
-              name: catData.name || `หมวดงานที่ ${cIdx + 1}`,
-              orderIndex: cIdx,
-              subtotal: 0,
-            },
+        if (categoriesProvided) {
+          // Replace categories and items cleanly for this revision
+          await tx.boqCategory.deleteMany({
+            where: { revisionId: targetRevId },
           });
 
-          for (let iIdx = 0; iIdx < catItems.length; iIdx++) {
-            const item = catItems[iIdx];
-            const qty = Number(item.quantity) || 0;
-            const matPrice = Number(item.materialPrice) || 0;
-            const labPrice = Number(item.laborPrice) || 0;
-            const matAmt = Math.round(qty * matPrice * 100) / 100;
-            const labAmt = Math.round(qty * labPrice * 100) / 100;
+          for (let cIdx = 0; cIdx < categories.length; cIdx++) {
+            const catData = categories[cIdx];
+            const catItems = catData.items || [];
+            let catSubtotal = 0;
 
-            let unitPrice = matPrice + labPrice;
-            let amt = matAmt + labAmt;
-            if (amt === 0 && item.unitPrice) {
-              unitPrice = Number(item.unitPrice) || 0;
-              amt = Math.round(qty * unitPrice * 100) / 100;
-            }
-
-            catSubtotal += amt;
-
-            await tx.boqItem.create({
+            const category = await tx.boqCategory.create({
               data: {
                 revisionId: targetRevId,
-                categoryId: category.id,
-                itemNo: item.itemNo || iIdx + 1,
-                description: item.description || '',
-                specification: item.specification || null,
-                unit: item.unit || 'งาน',
-                quantity: qty,
-                materialPrice: matPrice,
-                materialAmount: matAmt,
-                laborPrice: labPrice,
-                laborAmount: labAmt,
-                unitPrice: unitPrice,
-                amount: amt,
-                notes: item.notes || null,
-                orderIndex: iIdx,
+                name: catData.name || `หมวดงานที่ ${cIdx + 1}`,
+                orderIndex: cIdx,
+                subtotal: 0,
               },
             });
-          }
 
-          await tx.boqCategory.update({
-            where: { id: category.id },
-            data: { subtotal: Math.round(catSubtotal * 100) / 100 },
-          });
+            for (let iIdx = 0; iIdx < catItems.length; iIdx++) {
+              const item = catItems[iIdx];
+              const qty = Number(item.quantity) || 0;
+              const matPrice = Number(item.materialPrice) || 0;
+              const labPrice = Number(item.laborPrice) || 0;
+              const matAmt = Math.round(qty * matPrice * 100) / 100;
+              const labAmt = Math.round(qty * labPrice * 100) / 100;
+
+              let unitPrice = matPrice + labPrice;
+              let amt = matAmt + labAmt;
+              if (amt === 0 && item.unitPrice) {
+                unitPrice = Number(item.unitPrice) || 0;
+                amt = Math.round(qty * unitPrice * 100) / 100;
+              }
+
+              catSubtotal += amt;
+
+              await tx.boqItem.create({
+                data: {
+                  revisionId: targetRevId,
+                  categoryId: category.id,
+                  itemNo: item.itemNo || iIdx + 1,
+                  description: item.description || '',
+                  specification: item.specification || null,
+                  unit: item.unit || 'งาน',
+                  quantity: qty,
+                  materialPrice: matPrice,
+                  materialAmount: matAmt,
+                  laborPrice: labPrice,
+                  laborAmount: labAmt,
+                  unitPrice: unitPrice,
+                  amount: amt,
+                  notes: item.notes || null,
+                  orderIndex: iIdx,
+                },
+              });
+            }
+
+            await tx.boqCategory.update({
+              where: { id: category.id },
+              data: { subtotal: Math.round(catSubtotal * 100) / 100 },
+            });
+          }
         }
       }
 
@@ -399,7 +441,7 @@ export async function PUT(
       documentId: id,
       userId: currentUser.userId,
       action: 'EDIT_DOCUMENT',
-      details: `แก้ไขเอกสาร ${updated.documentNumber} (ยอดรวมสุทธิ ${totals.grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท)`,
+      details: `แก้ไขเอกสาร ${updated.documentNumber}${totals ? ` (ยอดรวมสุทธิ ${totals.grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท)` : ''}`,
     });
 
     return NextResponse.json({ success: true, document: updated });
@@ -417,6 +459,9 @@ export async function DELETE(
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!canManageDocuments(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถลบเอกสารได้' }, { status: 403 });
     }
 
     const { id } = params;

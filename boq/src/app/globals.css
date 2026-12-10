@@ -22,9 +22,63 @@
 
 body {
   font-family: var(--font-main);
-  font-size: 18px; /* TH Sarabun PSK ตัวเล็กกว่าฟอนต์ทั่วไป จึงขยายฐานขึ้น */
+  font-size: 20px;
   color: #1e293b;
   background-color: #f8fafc;
+}
+
+@media screen {
+  body {
+    font-size: 24px;
+    font-weight: 500;
+  }
+
+  strong,
+  b {
+    font-size: 1.08em;
+    font-weight: 700;
+  }
+
+  .font-light { font-weight: 400; }
+  .font-normal { font-weight: 500; }
+  .font-medium { font-weight: 600; }
+  .font-semibold { font-weight: 700; }
+
+  .text-xs { font-size: 1.1rem; line-height: 1.45; }
+  .text-sm { font-size: 1.25rem; line-height: 1.45; }
+  .text-base { font-size: 1.4rem; line-height: 1.5; }
+  .text-lg { font-size: 1.55rem; line-height: 1.45; }
+  .text-xl { font-size: 1.7rem; line-height: 1.4; }
+  .text-2xl { font-size: 2.05rem; line-height: 1.35; }
+  .text-3xl { font-size: 2.5rem; line-height: 1.25; }
+  .text-4xl { font-size: 3.05rem; line-height: 1.2; }
+  .text-5xl { font-size: 3.9rem; }
+  .text-6xl { font-size: 4.85rem; }
+  .text-7xl { font-size: 5.8rem; }
+  .text-8xl { font-size: 7.6rem; }
+  .text-9xl { font-size: 10.1rem; }
+
+  [class~="text-[9px]"] { font-size: 13px; }
+  [class~="text-[9.5px]"] { font-size: 13.5px; }
+  [class~="text-[10px]"] { font-size: 14.5px; }
+  [class~="text-[10.5px]"] { font-size: 15px; }
+  [class~="text-[11px]"] { font-size: 16px; }
+  [class~="text-[11.5px]"] { font-size: 16.5px; }
+
+  /* Keep A4 document preview calibrated so it matches printed paper proportions */
+  .print-sheet { font-size: 20px; }
+  .print-sheet .text-xs { font-size: 0.95rem; }
+  .print-sheet .text-sm { font-size: 1.1rem; }
+  .print-sheet .text-base { font-size: 1.25rem; }
+  .print-sheet .text-lg { font-size: 1.4rem; }
+  .print-sheet .text-xl { font-size: 1.55rem; }
+  .print-sheet .text-2xl { font-size: 1.85rem; }
+  .print-sheet [class~="text-[9px]"] { font-size: 10.5px; }
+  .print-sheet [class~="text-[9.5px]"] { font-size: 11px; }
+  .print-sheet [class~="text-[10px]"] { font-size: 12px; }
+  .print-sheet [class~="text-[10.5px]"] { font-size: 12.5px; }
+  .print-sheet [class~="text-[11px]"] { font-size: 13px; }
+  .print-sheet [class~="text-[11.5px]"] { font-size: 13.5px; }
 }
 
 /* Always-visible horizontal scrollbar (even on macOS when system hides scrollbars) */
@@ -74,12 +128,17 @@ body {
     background-color: #ffffff !important;
     color: #000000 !important;
     font-family: 'TH Sarabun PSK', 'Sarabun', sans-serif !important;
+    font-size: 18px !important;
     overflow: visible !important;
     height: auto !important;
     min-height: auto !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
+  }
+
+  html {
+    font-size: 16px !important;
   }
 
   .no-print {

@@ -204,7 +204,7 @@ export default function CustomersPage() {
     <div className="flex-1 flex flex-col min-h-screen bg-slate-50">
       <Header
         title="ระบบจัดการรายชื่อลูกค้า (Customer Management)"
-        subtitle="เพิ่ม ลบ หรือแก้ไขรายชื่อลูกค้าเพื่อใช้ในการจัดกลุ่มโครงการและออกเอกสาร BOQ / ใบเสนอราคา"
+        subtitle="เพิ่มหรือแก้ไขรายชื่อลูกค้าเพื่อใช้ในการจัดกลุ่มโครงการและออกเอกสาร BOQ / ใบเสนอราคา"
         actions={
           <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-800 rounded-lg border border-blue-200 text-xs font-semibold shadow-xs">
             <Building2 className="w-4 h-4 text-blue-600" />
@@ -451,16 +451,17 @@ export default function CustomersPage() {
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
 
-                              {/* Delete Button (Circular Red matching image) */}
-                              <button
-                                type="button"
-                                disabled={deletingId === c.id}
-                                onClick={() => handleDelete(c)}
-                                title="ลบรายชื่อ"
-                                className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 hover:border-rose-600 transition inline-flex items-center justify-center shadow-2xs disabled:opacity-50"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {user.role === 'admin' && (
+                                <button
+                                  type="button"
+                                  disabled={deletingId === c.id}
+                                  onClick={() => handleDelete(c)}
+                                  title="ลบรายชื่อ"
+                                  className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 hover:border-rose-600 transition inline-flex items-center justify-center shadow-2xs disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
