@@ -111,6 +111,12 @@ body {
   display: none;
 }
 
+/* Hide browser native password reveal/clear icons so only our single eye toggle appears */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}
+
 /* Print specific rules for high quality PDF output */
 @media print {
   @page {

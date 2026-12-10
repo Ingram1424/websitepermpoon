@@ -100,7 +100,7 @@ function PasswordInput({ className = "", ...props }: React.InputHTMLAttributes<H
         aria-pressed={show}
         className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted transition hover:text-accent"
       >
-        {show ? <EyeOff className="h-5 w-5" aria-hidden /> : <Eye className="h-5 w-5" aria-hidden />}
+        {show ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
       </button>
     </div>
   );
