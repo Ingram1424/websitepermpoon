@@ -3,7 +3,7 @@ FROM mirror.gcr.io/library/node:24-alpine AS build
 WORKDIR /app
 RUN apk add --no-cache openssl
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN NODE_ENV=development npm ci
 COPY . .
 # prisma generate รันใน npm run build; DATABASE_URL ตอน build เป็นค่าหลอก (ไม่ต่อ DB)
 RUN NEXT_STANDALONE=1 DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build?schema=boq" npm run build
