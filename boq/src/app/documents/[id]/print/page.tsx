@@ -135,8 +135,8 @@ function DocumentPrintContent() {
     if (matched) activeRev = matched;
   }
 
-  const showCosts = Object.prototype.hasOwnProperty.call(activeRev || {}, 'grandTotal');
-  const showProfit = Object.prototype.hasOwnProperty.call(activeRev || {}, 'overheadAmount');
+  const showCosts = !document.financialsHidden && Object.prototype.hasOwnProperty.call(activeRev || {}, 'grandTotal');
+  const showProfit = !document.profitHidden && Object.prototype.hasOwnProperty.call(activeRev || {}, 'overheadAmount');
   if (!showCosts) {
     return (
       <div className="min-h-screen bg-white p-8 text-slate-900">
@@ -760,7 +760,7 @@ function DocumentPrintContent() {
               {/* Remarks & Financial Totals Rows (inside table so all vertical lines align 100% straight) */}
               <tr>
                 {/* Left side: Remarks & Terms (Spans columns 1 to 4) */}
-                <td colSpan={4} rowSpan={5} className="border-x border-b border-black p-2.5 align-top">
+                <td colSpan={4} rowSpan={showProfit ? 5 : 4} className="border-x border-b border-black p-2.5 align-top">
                   <div className="space-y-1 text-[10px]">
                     <div className="font-bold">
                       หมายเหตุ : {activeRev?.notes || 'ระยะเวลาในการดำเนินงาน 30 วัน'}
@@ -786,7 +786,8 @@ function DocumentPrintContent() {
                 </td>
               </tr>
 
-              {/* Right side: Row 2 - ค่าดำเนินการและผลกำไร */}
+              {/* Right side: Row 2 - ค่าดำเนินการและผลกำไร (เฉพาะ Admin และ Accounting) */}
+              {showProfit && (
               <tr>
                 <td colSpan={4} className="border-r border-b border-black p-1 pl-2 text-left font-semibold text-[10px]">
                   ค่าดำเนินการและผลกำไร
@@ -795,6 +796,7 @@ function DocumentPrintContent() {
                   {overheadAmount.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                 </td>
               </tr>
+              )}
 
               {/* Right side: Row 3 - ราคารวมทั้งหมด */}
               <tr>

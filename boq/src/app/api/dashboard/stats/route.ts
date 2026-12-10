@@ -66,7 +66,14 @@ export async function GET(request: Request) {
     prisma.customer.count({
       where: canViewAllProjects(currentUser.role)
         ? {}
-        : { projects: { some: { members: { some: { userId: currentUser.userId } } } } },
+        : currentUser.role === 'customer' && currentUser.customerId
+          ? {
+              OR: [
+                { id: currentUser.customerId },
+                { projects: { some: { members: { some: { userId: currentUser.userId } } } } },
+              ],
+            }
+          : { projects: { some: { members: { some: { userId: currentUser.userId } } } } },
     }),
     prisma.document.findMany({
       where: documentWhere,

@@ -15,7 +15,7 @@ model User {
   passwordHash      String
   encryptedPassword String?
   name              String
-  role         String   @default("staff")
+  role         String   @default("pe")
   customerId   String?
   customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   avatarUrl    String?

@@ -20,7 +20,7 @@ async function ensureTestUser(username) {
   return prisma.user.upsert({
     where: { username },
     update: {},
-    create: { username, email: `${username}@test.invalid`, passwordHash, name: `${TEST_MARK} ${username}`, role: 'staff', isActive: true },
+    create: { username, email: `${username}@test.invalid`, passwordHash, name: `${TEST_MARK} ${username}`, role: 'pe', isActive: true },
   });
 }
 async function cleanupTestData() {

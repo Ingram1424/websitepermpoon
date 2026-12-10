@@ -24,8 +24,9 @@ import {
   Pencil,
   Trash2,
   X,
+  Users,
 } from 'lucide-react';
-import { canDeleteProjects, canManageDocuments, canManageProjects, canViewCosts } from '@/lib/roles';
+import { canDeleteProjects, canManageDocuments, canManageProjects, canViewCosts, ROLE_LABELS, type Role } from '@/lib/roles';
 
 export default function ProjectDetailPage() {
   const { id } = useParams() as { id: string };
@@ -49,6 +50,62 @@ export default function ProjectDetailPage() {
   const [customers, setCustomers] = useState<any[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Project Members Modal State (Admin & PM assign PE / Tech / Customer)
+  const [showMembersModal, setShowMembersModal] = useState(false);
+  const [availableUsers, setAvailableUsers] = useState<Array<{ id: string; username: string; name: string; role: string }>>([]);
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+  const [savingMembers, setSavingMembers] = useState(false);
+
+  const handleOpenMembersModal = async () => {
+    setShowMembersModal(true);
+    setLoadingMembers(true);
+    try {
+      const res = await fetch(`/api/projects/${id}/members`);
+      const data = await res.json();
+      if (res.ok) {
+        setAvailableUsers(data.users || []);
+        setSelectedMemberIds(data.memberIds || []);
+      } else {
+        alert(data.error || 'ไม่สามารถโหลดรายชื่อผู้ใช้งานได้');
+        setShowMembersModal(false);
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการโหลดรายชื่อทีมงาน');
+      setShowMembersModal(false);
+    } finally {
+      setLoadingMembers(false);
+    }
+  };
+
+  const toggleMemberSelection = (uid: string) => {
+    setSelectedMemberIds((prev) =>
+      prev.includes(uid) ? prev.filter((item) => item !== uid) : [...prev, uid]
+    );
+  };
+
+  const handleSaveMembers = async () => {
+    setSavingMembers(true);
+    try {
+      const res = await fetch(`/api/projects/${id}/members`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberIds: selectedMemberIds }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setProject((prev: any) => (prev ? { ...prev, members: data.members || [] } : prev));
+        setShowMembersModal(false);
+      } else {
+        alert(data.error || 'ไม่สามารถบันทึกทีมงานโครงการได้');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    } finally {
+      setSavingMembers(false);
+    }
+  };
 
   const handleDeleteProject = async () => {
     if (!project) return;
@@ -200,6 +257,16 @@ export default function ProjectDetailPage() {
                 {deleting ? 'กำลังลบ...' : 'ลบโครงการ'}
               </button>
             )}
+            {canEditProject && (
+              <button
+                type="button"
+                onClick={handleOpenMembersModal}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold shadow-2xs transition"
+              >
+                <Users className="w-3.5 h-3.5" />
+                กำหนดสิทธิ์ผู้เข้าถึง ({(project.members || []).length})
+              </button>
+            )}
             {canCreateDocument && <Link
               href={`/documents/new?projectId=${project.id}&type=BOQ`}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm transition"
@@ -340,6 +407,42 @@ export default function ProjectDetailPage() {
             </div>
           </div>
         </div>
+
+        {/* Assigned Project Members */}
+        {(canEditProject || (project.members || []).length > 0) && (
+          <div className="bg-white px-5 py-4 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 mr-1">
+                <Users className="w-4 h-4 text-indigo-600" />
+                ผู้รับผิดชอบ / ผู้มีสิทธิ์เห็นโครงการนี้:
+              </span>
+              {(project.members || []).length === 0 ? (
+                <span className="text-xs text-slate-400">ยังไม่ได้กำหนด (Admin / PM / Accounting เห็นทุกโครงการ)</span>
+              ) : (
+                (project.members || []).map((m: any) => (
+                  <span
+                    key={m.userId}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold"
+                  >
+                    <span>{m.user?.name || m.user?.username}</span>
+                    <span className="text-[10px] text-indigo-600 font-mono">
+                      ({m.user?.role})
+                    </span>
+                  </span>
+                ))
+              )}
+            </div>
+            {canEditProject && (
+              <button
+                type="button"
+                onClick={handleOpenMembersModal}
+                className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 underline"
+              >
+                แก้ไขรายชื่อผู้เข้าถึง
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Linked Documents Table */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
@@ -589,6 +692,84 @@ export default function ProjectDetailPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Project Members Modal */}
+      {showMembersModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 border border-slate-200 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-indigo-600" />
+                  กำหนดทีมงานที่เข้าถึงโครงการ
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  เลือก PE, Tech หรือ Customer ที่ได้รับมอบหมายให้เห็นโครงการนี้
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMembersModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+              {loadingMembers ? (
+                <div className="p-8 text-center text-xs text-slate-400">กำลังโหลดรายชื่อ...</div>
+              ) : availableUsers.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">ไม่พบบัญชีผู้ใช้ในระบบ</div>
+              ) : (
+                availableUsers.map((u) => {
+                  const checked = selectedMemberIds.includes(u.id);
+                  return (
+                    <label
+                      key={u.id}
+                      className={`flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer hover:bg-slate-50 transition ${checked ? 'bg-indigo-50/50' : ''}`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleMemberSelection(u.id)}
+                          className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">{u.name}</div>
+                          <div className="text-[11px] text-slate-500 font-mono">@{u.username}</div>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                        {ROLE_LABELS[u.role as Role] || u.role}
+                      </span>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowMembersModal(false)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveMembers}
+                disabled={savingMembers || loadingMembers}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs disabled:opacity-50 transition"
+              >
+                {savingMembers ? 'กำลังบันทึก...' : 'บันทึกรายชื่อผู้เข้าถึง'}
+              </button>
+            </div>
           </div>
         </div>
       )}

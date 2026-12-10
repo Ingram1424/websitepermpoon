@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser, decryptStoredPassword } from '@/lib/auth';
-import { canManageUsers } from '@/lib/roles';
+import { canManageCompanySettings } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +14,7 @@ export async function GET(
     if (!currentUser) {
       return NextResponse.json({ error: 'กรุณาเข้าสู่ระบบก่อนใช้งาน' }, { status: 401 });
     }
-    if (!canManageUsers(currentUser.role)) {
+    if (!canManageCompanySettings(currentUser.role)) {
       return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถดูรหัสผ่านพนักงานได้' }, { status: 403 });
     }
 

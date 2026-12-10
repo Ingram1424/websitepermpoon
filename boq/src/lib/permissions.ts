@@ -1,36 +1,102 @@
 import {
-  canViewAllProjects,
-  type Role,
+    canViewAllDocumentTypes,
+    canViewAllProjects,
+    canViewCosts,
+    canViewProfit,
 } from './roles';
 
 export interface PermissionUser {
-  userId: string;
-  role: Role | string;
-  customerId?: string | null;
+    userId?: string;
+    id?: string;
+    role: string;
+    customerId?: string | null;
 }
 
 export function projectAccessWhere(user: PermissionUser): Record<string, unknown> {
-  if (canViewAllProjects(user.role)) return {};
-  return { members: { some: { userId: user.userId } } };
+    if (canViewAllProjects(user.role)) {
+        return {};
+    }
+    const uid = user.userId ?? user.id ?? '';
+    if (user.role === 'customer') {
+        if (user.customerId) {
+            return {
+                OR: [
+                    { customerId: user.customerId },
+                    { members: { some: { userId: uid } } },
+                ],
+            };
+        }
+        return { members: { some: { userId: uid } } };
+    }
+    return { members: { some: { userId: uid } } };
 }
 
 export function documentAccessWhere(user: PermissionUser): Record<string, unknown> {
-  if (canViewAllProjects(user.role)) return {};
-  return { documentType: 'BOQ', project: { is: { members: { some: { userId: user.userId } } } } };
+    const projectScope = projectAccessWhere(user);
+    const clauses: Record<string, unknown>[] = [];
+    if (Object.keys(projectScope).length > 0) {
+        clauses.push({ project: projectScope });
+    }
+    if (!canViewAllDocumentTypes(user.role)) {
+        clauses.push({ documentType: 'BOQ' });
+    }
+    if (clauses.length === 0) {
+        return {};
+    }
+    return clauses.length === 1 ? clauses[0] : { AND: clauses };
 }
 
+const COST_KEYS = new Set([
+    'budget',
+    'materialPrice',
+    'materialAmount',
+    'laborPrice',
+    'laborAmount',
+    'unitPrice',
+    'amount',
+    'subtotal',
+    'discountValue',
+    'discountAmount',
+    'totalBeforeVat',
+    'vatAmount',
+    'grandTotal',
+    'totalBudget',
+    'totalValue',
+    'total',
+    'thaiBahtText',
+]);
+
+const PROFIT_KEYS = new Set(['overheadRate', 'overheadAmount']);
+
 export function redactFinancialData<T>(value: T, role: string): T {
-  const redact = (current: unknown): unknown => {
-    if (Array.isArray(current)) return current.map(redact);
-    if (!current || typeof current !== 'object' || current instanceof Date) return current;
-
-    const result: Record<string, unknown> = {};
-    for (const [key, child] of Object.entries(current)) {
-      if (key === 'snapshotData') continue;
-      result[key] = redact(child);
+    const showCosts = canViewCosts(role);
+    const showProfit = canViewProfit(role);
+    if (showCosts && showProfit) {
+        return value;
     }
-    return result;
-  };
 
-  return redact(value) as T;
+    const visit = (node: unknown): unknown => {
+        if (Array.isArray(node)) {
+            return node.map(visit);
+        }
+        if (node && typeof node === 'object') {
+            if (node instanceof Date) {
+                return node;
+            }
+            const out: Record<string, unknown> = {};
+            for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
+                if (!showCosts && (COST_KEYS.has(key) || PROFIT_KEYS.has(key))) {
+                    continue;
+                }
+                if (!showProfit && PROFIT_KEYS.has(key)) {
+                    continue;
+                }
+                out[key] = visit(val);
+            }
+            return out;
+        }
+        return node;
+    };
+
+    return visit(value) as T;
 }

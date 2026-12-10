@@ -5,13 +5,14 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { UserCog, Plus, CheckCircle, XCircle, X, Edit2, Trash2, Eye, EyeOff, Copy, Check } from 'lucide-react';
-import { canManageUsers, ROLE_LABELS, ROLES, type Role } from '@/lib/roles';
+import { canManageCompanySettings, canManageUsers, canViewCustomerDirectory, ROLE_LABELS, ROLES, type Role } from '@/lib/roles';
 
 export default function UsersPage() {
   const { user, loading, refreshUser } = useAuth();
   const router = useRouter();
 
   const [users, setUsers] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<Array<{ id: string; name: string; code: string }>>([]);
   const [fetching, setFetching] = useState(true);
 
   // Create Modal
@@ -20,7 +21,8 @@ export default function UsersPage() {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<Role>('staff');
+  const [role, setRole] = useState<Role>('pe');
+  const [customerId, setCustomerId] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Edit Modal
@@ -31,7 +33,8 @@ export default function UsersPage() {
   const [editEmail, setEditEmail] = useState('');
   const [editPassword, setEditPassword] = useState('');
   const [editCurrentPassword, setEditCurrentPassword] = useState('');
-  const [editRole, setEditRole] = useState<Role>('staff');
+  const [editRole, setEditRole] = useState<Role>('pe');
+  const [editCustomerId, setEditCustomerId] = useState('');
   const [editSaving, setEditSaving] = useState(false);
 
   // Reveal employee passwords & input eye toggles
@@ -67,6 +70,12 @@ export default function UsersPage() {
   useEffect(() => {
     if (user && canManageUsers(user.role)) {
       loadUsers();
+      if (canViewCustomerDirectory(user.role)) {
+        fetch('/api/customers')
+          .then((r) => (r.ok ? r.json() : { customers: [] }))
+          .then((d) => setCustomers(d.customers || []))
+          .catch(() => {});
+      }
     }
   }, [user]);
 
@@ -84,6 +93,7 @@ export default function UsersPage() {
           name: name.trim(),
           email: email.trim(),
           role,
+          customerId: role === 'customer' ? (customerId || null) : null,
         }),
       });
       const data = await res.json();
@@ -93,7 +103,8 @@ export default function UsersPage() {
         setPassword('');
         setName('');
         setEmail('');
-        setRole('staff');
+        setRole('pe');
+        setCustomerId('');
         loadUsers();
       } else {
         alert(data.error || 'เกิดข้อผิดพลาดในการสร้างผู้ใช้งาน');
@@ -114,7 +125,8 @@ export default function UsersPage() {
     setEditCurrentPassword('');
     setShowEditPw(false);
     setShowEditCurrentPw(false);
-    setEditRole(targetUser.role || 'staff');
+    setEditRole((targetUser.role as Role) || 'pe');
+    setEditCustomerId(targetUser.customerId || '');
     setShowEditModal(true);
   };
 
@@ -177,6 +189,7 @@ export default function UsersPage() {
           email: editEmail.trim(),
           ...(canManageUsers(user?.role || '') && editId !== user?.id ? {
             role: editRole,
+            customerId: editRole === 'customer' ? (editCustomerId || null) : null,
           } : {}),
           ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
           ...(editId === user?.id && editPassword.trim() ? { currentPassword: editCurrentPassword.trim() } : {}),
@@ -244,11 +257,26 @@ export default function UsersPage() {
 
   if (loading || !user || !canManageUsers(user.role)) return <div className="p-8 text-center text-slate-400">กำลังโหลดข้อมูล...</div>;
 
+  const isAdmin = canManageCompanySettings(user.role);
+  const selectableRoles = isAdmin ? ROLES : ROLES.filter((item) => item !== 'admin');
+
+  const roleBadgeClass = (targetRole: string) => {
+    switch (targetRole) {
+      case 'admin': return 'bg-purple-100 text-purple-800 border border-purple-200';
+      case 'pm': return 'bg-indigo-100 text-indigo-800 border border-indigo-200';
+      case 'accounting': return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+      case 'pe': return 'bg-blue-100 text-blue-800 border border-blue-200';
+      case 'tech': return 'bg-amber-100 text-amber-800 border border-amber-200';
+      case 'customer': return 'bg-slate-100 text-slate-700 border border-slate-300';
+      default: return 'bg-slate-100 text-slate-700 border border-slate-200';
+    }
+  };
+
   return (
     <div className="flex-1 flex flex-col">
       <Header
         title="จัดการบัญชีผู้ใช้งาน (User Management)"
-        subtitle="จัดการบัญชีผู้ใช้ กำหนดสิทธิ์ Admin หรือ Staff และตั้งรหัสผ่านใหม่"
+        subtitle="จัดการบัญชีผู้ใช้ กำหนดสิทธิ์ทั้ง 6 บทบาท (Admin, PM, AC, PE, Tech, Customer) และตั้งรหัสผ่านใหม่"
         actions={
           canManageUsers(user.role) ? (
             <button
@@ -270,7 +298,7 @@ export default function UsersPage() {
                 <th className="p-3">ชื่อ-นามสกุล</th>
                 <th className="p-3">ชื่อผู้ใช้งาน (Username)</th>
                 <th className="p-3">อีเมล</th>
-                <th className="p-3 text-center">รหัสผ่าน</th>
+                {isAdmin && <th className="p-3 text-center">รหัสผ่าน</th>}
                 <th className="p-3 text-center">สิทธิ์ (Role)</th>
                 <th className="p-3 text-center">เอกสารที่สร้าง</th>
                 <th className="p-3 text-center">สถานะ</th>
@@ -280,7 +308,7 @@ export default function UsersPage() {
             <tbody className="divide-y divide-slate-100">
               {fetching ? (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-slate-400">
+                  <td colSpan={isAdmin ? 8 : 7} className="p-8 text-center text-slate-400">
                     กำลังโหลดข้อมูลผู้ใช้...
                   </td>
                 </tr>
@@ -288,11 +316,14 @@ export default function UsersPage() {
                 users.map((u) => {
                   const isRevealed = Object.prototype.hasOwnProperty.call(revealedPasswords, u.id);
                   const revealedValue = revealedPasswords[u.id];
+                  const canEditTarget = u.id === user.id || (canManageUsers(user.role) && (isAdmin || u.role !== 'admin'));
+                  const canManageTarget = canManageUsers(user.role) && u.id !== user.id && (isAdmin || u.role !== 'admin');
                   return (
                   <tr key={u.id} className="hover:bg-slate-50 transition">
                     <td className="p-3 font-bold text-slate-800">{u.name}</td>
                     <td className="p-3 font-mono text-slate-600">@{u.username}</td>
                     <td className="p-3 text-slate-500">{u.email}</td>
+                    {isAdmin && (
                     <td className="p-3 text-center">
                       <div className="inline-flex items-center justify-center gap-1.5">
                         {isRevealed ? (
@@ -328,16 +359,16 @@ export default function UsersPage() {
                         </button>
                       </div>
                     </td>
+                    )}
                     <td className="p-3 text-center">
                       <span
-                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                          u.role === 'admin'
-                            ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                            : 'bg-blue-100 text-blue-800 border border-blue-200'
-                        }`}
+                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold tracking-wider ${roleBadgeClass(u.role)}`}
                       >
                         {ROLE_LABELS[u.role as Role] || u.role}
                       </span>
+                      {u.role === 'customer' && u.customer?.name && (
+                        <div className="text-[10px] text-slate-500 mt-0.5">{u.customer.name}</div>
+                      )}
                     </td>
                     <td className="p-3 text-center font-mono font-bold text-slate-700">
                       {u._count?.createdDocuments || 0} ฉบับ
@@ -357,7 +388,7 @@ export default function UsersPage() {
                     </td>
                     <td className="p-3 text-center">
                       <div className="flex items-center justify-center gap-1.5">
-                        {(canManageUsers(user.role) || u.id === user.id) ? (
+                        {canEditTarget ? (
                           <button
                             onClick={() => handleOpenEdit(u)}
                             className="px-2.5 py-1 rounded text-[11px] font-semibold border border-blue-300 text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1 transition"
@@ -369,7 +400,7 @@ export default function UsersPage() {
                         ) : (
                           <span className="text-[11px] text-slate-400 italic">-</span>
                         )}
-                        {user.role === 'admin' && u.id !== user.id && (
+                        {canManageTarget && (
                           <>
                             <button
                               onClick={() => toggleUserStatus(u.id, u.isActive)}
@@ -489,11 +520,27 @@ export default function UsersPage() {
                   onChange={(e) => setRole(e.target.value as Role)}
                   className="w-full border border-slate-300 rounded p-2 bg-white"
                 >
-                  {ROLES.map((item) => (
+                  {selectableRoles.map((item) => (
                     <option key={item} value={item}>{ROLE_LABELS[item]}</option>
                   ))}
                 </select>
               </div>
+
+              {role === 'customer' && (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">ผูกกับรายชื่อลูกค้า (Customer Account)</label>
+                  <select
+                    value={customerId}
+                    onChange={(e) => setCustomerId(e.target.value)}
+                    className="w-full border border-slate-300 rounded p-2 bg-white"
+                  >
+                    <option value="">-- ไม่ผูก (เข้าดูได้เฉพาะโครงการที่มอบหมาย) --</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
@@ -629,7 +676,7 @@ export default function UsersPage() {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">บทบาท (Role)</label>
-                {canManageUsers(user.role) ? (
+                {canManageUsers(user.role) && (isAdmin || editRole !== 'admin') ? (
                   <>
                     <select
                       value={editRole}
@@ -637,7 +684,7 @@ export default function UsersPage() {
                       disabled={editId === user?.id}
                       className="w-full border border-slate-300 rounded p-2 bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
                     >
-                      {ROLES.map((item) => (
+                      {selectableRoles.map((item) => (
                         <option key={item} value={item}>{ROLE_LABELS[item]}</option>
                       ))}
                     </select>
@@ -646,11 +693,27 @@ export default function UsersPage() {
                     )}
                   </>
                 ) : (
-                  <div className="p-2 bg-slate-50 rounded border border-slate-200 text-slate-600 font-mono uppercase font-semibold">
-                    {editRole}
+                  <div className="p-2 bg-slate-50 rounded border border-slate-200 text-slate-600 font-semibold">
+                    {ROLE_LABELS[editRole] || editRole}
                   </div>
                 )}
               </div>
+
+              {editRole === 'customer' && canManageUsers(user.role) && editId !== user?.id && (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">ผูกกับรายชื่อลูกค้า (Customer Account)</label>
+                  <select
+                    value={editCustomerId}
+                    onChange={(e) => setEditCustomerId(e.target.value)}
+                    className="w-full border border-slate-300 rounded p-2 bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  >
+                    <option value="">-- ไม่ผูก (เข้าดูได้เฉพาะโครงการที่มอบหมาย) --</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button

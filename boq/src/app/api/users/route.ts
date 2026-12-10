@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser, hashPassword, comparePassword, encryptStoredPassword } from '@/lib/auth';
 import { validatePassword } from '@/lib/security';
-import { canManageUsers, isRole } from '@/lib/roles';
+import { canManageCompanySettings, canManageUsers, isRole } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,9 +14,10 @@ export async function GET() {
     }
 
     if (!canManageUsers(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่จัดการผู้ใช้ได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่จัดการผู้ใช้ได้' }, { status: 403 });
     }
 
+    const isAdmin = canManageCompanySettings(currentUser.role);
     const rawUsers = await prisma.user.findMany({
       orderBy: { createdAt: 'desc' },
       select: {
@@ -25,6 +26,8 @@ export async function GET() {
         email: true,
         name: true,
         role: true,
+        customerId: true,
+        customer: { select: { id: true, name: true } },
         isActive: true,
         encryptedPassword: true,
         createdAt: true,
@@ -34,7 +37,7 @@ export async function GET() {
 
     const users = rawUsers.map(({ encryptedPassword, ...rest }) => ({
       ...rest,
-      hasStoredPassword: Boolean(encryptedPassword),
+      hasStoredPassword: isAdmin && Boolean(encryptedPassword),
     }));
 
     return NextResponse.json({ users });
@@ -48,11 +51,11 @@ export async function POST(request: Request) {
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser || !canManageUsers(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถเพิ่มผู้ใช้ได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่สามารถเพิ่มผู้ใช้ได้' }, { status: 403 });
     }
 
     const body = await request.json();
-    const { username, password, email, name, role = 'staff' } = body;
+    const { username, password, email, name, role = 'pe', customerId } = body;
 
     if (typeof username !== 'string' || !username.trim() ||
         typeof password !== 'string' || !password ||
@@ -62,6 +65,18 @@ export async function POST(request: Request) {
     }
     if (!isRole(role)) {
       return NextResponse.json({ error: 'กรุณาเลือกบทบาทผู้ใช้ที่ถูกต้อง' }, { status: 400 });
+    }
+    if (role === 'admin' && !canManageCompanySettings(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถสร้างบัญชี Admin ได้' }, { status: 403 });
+    }
+    const cleanCustomerId = role === 'customer' && typeof customerId === 'string' && customerId.trim()
+      ? customerId.trim()
+      : null;
+    if (cleanCustomerId) {
+      const cust = await prisma.customer.findUnique({ where: { id: cleanCustomerId }, select: { id: true } });
+      if (!cust) {
+        return NextResponse.json({ error: 'ไม่พบข้อมูลลูกค้าที่เลือก' }, { status: 400 });
+      }
     }
     const pwError = validatePassword(password);
     if (pwError) {
@@ -88,6 +103,7 @@ export async function POST(request: Request) {
         encryptedPassword,
         name: name.trim(),
         role,
+        customerId: cleanCustomerId,
         isActive: true,
       },
       select: {
@@ -96,6 +112,8 @@ export async function POST(request: Request) {
         email: true,
         name: true,
         role: true,
+        customerId: true,
+        customer: { select: { id: true, name: true } },
         isActive: true,
         createdAt: true,
       },
@@ -116,7 +134,7 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { id, isActive, role, name, username, email, password } = body;
+    const { id, isActive, role, name, username, email, password, customerId } = body;
 
     if (!id) {
       return NextResponse.json({ error: 'ระบุ ID ผู้ใช้' }, { status: 400 });
@@ -124,8 +142,8 @@ export async function PUT(request: Request) {
 
     const isSelf = currentUser.userId === id;
     const isManager = canManageUsers(currentUser.role);
-    const isAdmin = currentUser.role === 'admin';
-    if (isSelf && (isActive !== undefined || role !== undefined)) {
+    const isAdmin = canManageCompanySettings(currentUser.role);
+    if (isSelf && (isActive !== undefined || role !== undefined || customerId !== undefined)) {
       return NextResponse.json({ error: 'ไม่สามารถระงับหรือเปลี่ยนสิทธิ์บัญชีของตนเองได้' }, { status: 400 });
     }
 
@@ -139,20 +157,41 @@ export async function PUT(request: Request) {
     if (!targetUser) {
       return NextResponse.json({ error: 'ไม่พบผู้ใช้งานนี้ในระบบ' }, { status: 404 });
     }
+    if (!isSelf && !isAdmin && (targetUser.role === 'admin' || role === 'admin')) {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถแก้ไขบัญชีหรือสิทธิ์ระดับ Admin ได้' }, { status: 403 });
+    }
     const removingActiveAdmin = targetUser.role === 'admin' && targetUser.isActive &&
-      ((role === 'staff') || isActive === false);
+      ((role !== undefined && role !== 'admin') || isActive === false);
     if (removingActiveAdmin &&
         await prisma.user.count({ where: { role: 'admin', isActive: true } }) <= 1) {
       return NextResponse.json({ error: 'ไม่สามารถเปลี่ยนสิทธิ์หรือระงับ Admin คนสุดท้ายที่ยังใช้งานได้' }, { status: 400 });
     }
 
     const data: any = {};
-    if (typeof isActive === 'boolean' && isAdmin) data.isActive = isActive;
+    if (typeof isActive === 'boolean' && isManager && !isSelf) data.isActive = isActive;
     if (role !== undefined && isManager) {
       if (!isRole(role)) {
         return NextResponse.json({ error: 'กรุณาเลือกบทบาทผู้ใช้ที่ถูกต้อง' }, { status: 400 });
       }
       data.role = role;
+      if (role !== 'customer') {
+        data.customerId = null;
+      }
+    }
+    const effectiveRole = (data.role ?? targetUser.role) as string;
+    if (customerId !== undefined && isManager) {
+      if (effectiveRole !== 'customer') {
+        data.customerId = null;
+      } else {
+        const cleanCustomerId = typeof customerId === 'string' && customerId.trim() ? customerId.trim() : null;
+        if (cleanCustomerId) {
+          const cust = await prisma.customer.findUnique({ where: { id: cleanCustomerId }, select: { id: true } });
+          if (!cust) {
+            return NextResponse.json({ error: 'ไม่พบข้อมูลลูกค้าที่เลือก' }, { status: 400 });
+          }
+        }
+        data.customerId = cleanCustomerId;
+      }
     }
 
     if (name !== undefined) {
@@ -273,6 +312,9 @@ export async function DELETE(request: Request) {
     const targetUser = await prisma.user.findUnique({ where: { id } });
     if (!targetUser) {
       return NextResponse.json({ error: 'ไม่พบผู้ใช้งานนี้ในระบบ' }, { status: 404 });
+    }
+    if (targetUser.role === 'admin' && !canManageCompanySettings(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถลบบัญชี Admin ได้' }, { status: 403 });
     }
     if (targetUser.role === 'admin' && targetUser.isActive &&
         await prisma.user.count({ where: { role: 'admin', isActive: true } }) <= 1) {

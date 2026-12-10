@@ -18,6 +18,7 @@ import {
   Phone,
   FileSpreadsheet,
 } from 'lucide-react';
+import { canDeleteProjects, canManageProjects, canViewCustomerDirectory } from '@/lib/roles';
 
 export default function CustomersPage() {
   const { user, loading } = useAuth();
@@ -54,7 +55,10 @@ export default function CustomersPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!loading && !user) router.push('/login');
+    if (!loading) {
+      if (!user) router.push('/login');
+      else if (!canViewCustomerDirectory(user.role)) router.replace('/');
+    }
   }, [user, loading, router]);
 
   const loadData = async () => {
@@ -196,9 +200,12 @@ export default function CustomersPage() {
     }
   };
 
-  if (loading || !user) {
+  if (loading || !user || !canViewCustomerDirectory(user.role)) {
     return <div className="p-8 text-center text-slate-400">กำลังโหลด...</div>;
   }
+
+  const canEditCustomers = canManageProjects(user.role);
+  const canDeleteCustomers = canDeleteProjects(user.role);
 
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-slate-50">
@@ -216,6 +223,7 @@ export default function CustomersPage() {
       <div className="p-6 max-w-7xl mx-auto w-full">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Card Left: + เพิ่มลูกค้าใหม่ */}
+          {canEditCustomers && (
           <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-xs p-5">
             <div className="mb-4">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -343,9 +351,10 @@ export default function CustomersPage() {
               </div>
             </form>
           </div>
+          )}
 
           {/* Card Right: รายการลูกค้าในระบบ */}
-          <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className={`${canEditCustomers ? 'lg:col-span-7' : 'lg:col-span-12'} bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden`}>
             <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">รายการลูกค้าในระบบ</h3>
@@ -384,7 +393,7 @@ export default function CustomersPage() {
                     <tr className="border-b border-slate-200 bg-slate-100/60 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                       <th className="py-2.5 px-3 w-14 text-center">ลำดับ</th>
                       <th className="py-2.5 px-4">ชื่อลูกค้า / ข้อมูลติดต่อ</th>
-                      <th className="py-2.5 px-4 w-28 text-center">จัดการ</th>
+                      {canEditCustomers && <th className="py-2.5 px-4 w-28 text-center">จัดการ</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
@@ -439,6 +448,7 @@ export default function CustomersPage() {
                           </td>
 
                           {/* Actions */}
+                          {canEditCustomers && (
                           <td className="py-3 px-4 text-center">
                             <div className="inline-flex items-center justify-center gap-1.5">
                               {/* Edit Button */}
@@ -451,7 +461,7 @@ export default function CustomersPage() {
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
 
-                              {user.role === 'admin' && (
+                              {canDeleteCustomers && (
                                 <button
                                   type="button"
                                   disabled={deletingId === c.id}
@@ -464,6 +474,7 @@ export default function CustomersPage() {
                               )}
                             </div>
                           </td>
+                          )}
                         </tr>
                       );
                     })}

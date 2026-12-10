@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { canDeleteProjects, canManageProjects } from '@/lib/roles';
+import { canDeleteProjects, canManageProjects, canViewAllDocumentTypes } from '@/lib/roles';
 import { projectAccessWhere } from '@/lib/permissions';
 import { redactFinancialData } from '@/lib/permissions';
 
@@ -21,7 +21,13 @@ export async function GET(
       include: {
         customer: true,
         locations: true,
+        members: {
+          include: {
+            user: { select: { id: true, name: true, username: true, role: true } },
+          },
+        },
         documents: {
+          where: canViewAllDocumentTypes(currentUser.role) ? undefined : { documentType: 'BOQ' },
           orderBy: { updatedAt: 'desc' },
           include: {
             createdBy: { select: { name: true } },
@@ -60,7 +66,7 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถแก้ไขโครงการได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่สามารถแก้ไขโครงการได้' }, { status: 403 });
     }
 
     const { id } = params;
@@ -98,7 +104,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canDeleteProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถลบโครงการได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่สามารถลบโครงการได้' }, { status: 403 });
     }
 
     const { id } = params;

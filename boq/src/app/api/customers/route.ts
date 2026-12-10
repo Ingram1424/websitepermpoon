@@ -30,15 +30,31 @@ export async function GET(request: Request) {
 
     const where: any = {};
     if (!canViewAllProjects(currentUser.role)) {
-      where.projects = { some: { members: { some: { userId: currentUser.userId } } } };
+      if (currentUser.role === 'customer' && currentUser.customerId) {
+        where.AND = [
+          {
+            OR: [
+              { id: currentUser.customerId },
+              { projects: { some: { members: { some: { userId: currentUser.userId } } } } },
+            ],
+          },
+        ];
+      } else {
+        where.projects = { some: { members: { some: { userId: currentUser.userId } } } };
+      }
     }
     if (q) {
-      where.OR = [
+      const searchClauses = [
         { name: { contains: q } },
         { code: { contains: q } },
         { taxId: { contains: q } },
         { contactPerson: { contains: q } },
       ];
+      if (where.AND) {
+        where.AND.push({ OR: searchClauses });
+      } else {
+        where.OR = searchClauses;
+      }
     }
 
     const customers = await prisma.customer.findMany({
@@ -63,7 +79,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการข้อมูลลูกค้าได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่จัดการข้อมูลลูกค้าได้' }, { status: 403 });
     }
 
     const body = await request.json();
@@ -115,7 +131,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการข้อมูลลูกค้าได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่แก้ไขข้อมูลลูกค้าได้' }, { status: 403 });
     }
 
     const body = await request.json();
@@ -163,8 +179,8 @@ export async function DELETE(request: Request) {
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (currentUser.role !== 'admin') {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่ลบข้อมูลลูกค้าได้' }, { status: 403 });
+    if (!canManageProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่ลบข้อมูลลูกค้าได้' }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);

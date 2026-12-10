@@ -122,7 +122,7 @@ export function Sidebar() {
           href: '/documents/new',
           icon: PlusCircle,
           active: pathname === '/documents/new',
-          allowedRoles: ['admin', 'staff'],
+          allowedRoles: ['admin', 'accounting'],
         },
       ],
     },
@@ -139,7 +139,7 @@ export function Sidebar() {
     },
     {
       title: 'รายชื่อลูกค้าและลูกค้า (Directory)',
-      allowedRoles: ['admin', 'staff'],
+      allowedRoles: ['admin', 'pm', 'accounting'],
       items: [
         {
           name: 'รายชื่อลูกค้า',
@@ -157,7 +157,7 @@ export function Sidebar() {
           href: '/users',
           icon: UserCog,
           active: pathname.startsWith('/users'),
-          allowedRoles: ['admin'],
+          allowedRoles: ['admin', 'pm'],
         },
         {
           name: 'ตั้งค่าระบบและบริษัท',
