@@ -140,7 +140,7 @@ export default function AdminApp({ initialAuthed, preview, resetToken = "" }: { 
   return (
     <div className="min-h-screen bg-bg lg:grid lg:grid-cols-[272px_1fr]">
       <aside className={`${menu ? "fixed inset-x-0 bottom-0 top-[57px] z-40 block overflow-y-auto" : "hidden"} scrollbar-hide bg-ink text-white lg:sticky lg:top-0 lg:z-auto lg:block lg:h-screen lg:overflow-y-auto`}>
-        <div className="hidden p-6 lg:block"><img src="/logo-light.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="h-14 w-auto object-contain" /><p className="mt-3 font-mono text-[11px] tracking-[.2em] text-sky-300">ระบบจัดการหลังบ้าน</p></div>
+        <div className="hidden p-6 lg:block"><img src="/logo-light.png?v=2" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="h-14 w-auto object-contain" /><p className="mt-3 font-mono text-[11px] tracking-[.2em] text-sky-300">ระบบจัดการหลังบ้าน</p></div>
         <nav className="space-y-6 px-3 pb-6 pt-2">
           {NAV.map((g) => (
             <div key={g.group}>
@@ -212,14 +212,14 @@ function Login({ onDone, resetToken }: { onDone: () => void; resetToken: string 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       <div className="blueprint-fine relative hidden flex-col justify-between bg-ink p-12 text-white lg:flex">
-        <img src="/logo-light.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="h-14 w-auto object-contain" />
+        <img src="/logo-light.png?v=2" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="h-14 w-auto object-contain" />
         <div><p className="font-mono text-xs tracking-[.3em] text-sky-300">PERMPOON / BACK OFFICE</p><h1 className="mt-4 font-display text-5xl font-black leading-[1.4]">จัดการผลงาน<br />และลูกค้า<br />ในที่เดียว</h1><p className="mt-5 max-w-sm text-white/65">เพิ่มผลงานใหม่ ตอบลูกค้าที่ติดต่อเข้ามา และแก้ข้อมูลบนหน้าเว็บได้เอง ไม่ต้องแก้โค้ด</p></div>
         <p className="font-mono text-xs text-white/40">เฉพาะทีมงานเพิ่มพูน</p>
       </div>
       <div className="grid place-items-center p-6">
         {mode === "login" ? (
           <form onSubmit={async (e) => { e.preventDefault(); setErr(""); setNote(""); setBusy(true); const r = await api("/api/admin/login", "POST", { password: pw }); setBusy(false); r.success ? onDone() : setErr(r.error ?? "เข้าสู่ระบบไม่สำเร็จ"); }} className="w-full max-w-sm">
-            <img src="/logo.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="mb-8 h-14 w-auto object-contain lg:hidden" />
+            <img src="/logo.png?v=2" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" className="mb-8 h-14 w-auto object-contain lg:hidden" />
             <h2 className="font-display text-3xl font-black">เข้าสู่ระบบหลังบ้าน</h2>
             <p className="mt-2 text-muted">กรอกรหัสผ่านของทีมงานเพื่อเข้าจัดการเว็บไซต์</p>
             <div className="mt-8"><Field l="รหัสผ่าน"><PasswordInput autoFocus value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></Field></div>

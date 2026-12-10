@@ -280,7 +280,7 @@ export function Footer({ site }: { site: Site }) {
       <div aria-hidden className="absolute inset-0 bg-cover bg-center opacity-[.18] mix-blend-luminosity" style={{ backgroundImage: "url(/photos/about.jpg)" }} />
       <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink via-ink/85 to-ink/70" />
       <div className="container-x relative flex flex-col justify-between gap-8 lg:flex-row lg:items-center">
-        <div className="flex items-center gap-4"><img src="/logo-light.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" width={1141} height={501} className="h-12 w-auto object-contain" /><p className="max-w-xs text-white/60">{site.tagline}</p></div>
+        <div className="flex items-center gap-4"><img src="/logo-light.png?v=2" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" width={1141} height={501} className="h-12 w-auto object-contain" /><p className="max-w-xs text-white/60">{site.tagline}</p></div>
         <nav className="flex flex-wrap gap-x-7 gap-y-1 font-semibold [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center"><Link className="transition hover:text-white" href="/#about">ประวัติบริษัท</Link><Link className="transition hover:text-white" href="/#services">บริการ</Link><Link className="transition hover:text-white" href="/projects">ผลงาน</Link><a className="transition hover:text-white" href="/contact">ติดต่อเรา</a></nav>
       </div>
       {(site.regNo || site.license) && <p className="container-x relative mt-6 text-xs text-white/50">{[site.regNo && `ทะเบียนนิติบุคคล ${site.regNo}`, site.license && site.license].filter(Boolean).join(" · ")}</p>}

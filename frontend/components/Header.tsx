@@ -39,7 +39,7 @@ export default function Header({ site, topBar }: { site: Site; topBar: string[] 
       <div className="border-b border-line">
         <div className="container-x grid grid-cols-[1fr_auto_1fr] items-center py-2.5 xl:flex xl:justify-between">
           <button aria-label="เมนู" aria-expanded={open} className="-ml-3 justify-self-start p-3 text-accent xl:hidden" onClick={() => setOpen(!open)}><span className={`burger block ${open ? "open" : ""}`}><i /><i /><i /></span></button>
-          <Link href="/#top" aria-label="เพิ่มพูน คอนทรัคชั่น จำกัด" className="justify-self-center xl:justify-self-auto"><img src="/logo.png" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" width={1141} height={501} className="h-14 w-auto object-contain" /></Link>
+          <Link href="/#top" aria-label="เพิ่มพูน คอนทรัคชั่น จำกัด" className="justify-self-center xl:justify-self-auto"><img src="/logo.png?v=2" alt="โลโก้ เพิ่มพูน คอนทรัคชั่น จำกัด" width={1141} height={501} className="h-14 w-auto object-contain" /></Link>
           <nav className="hidden items-center gap-6 text-sm font-semibold xl:flex 2xl:gap-8">
             {nav.map(([h, l]) => (
               <Link key={h} href={h.startsWith("#") ? `/${h}` : h} aria-current={active === h ? "true" : undefined} className={`group relative py-2 transition hover:text-accent ${active === h ? "text-accent" : "text-fg/80"} ${h === "#areas" || h === "#faq" ? "hidden 2xl:block" : ""}`}>
