@@ -43,6 +43,7 @@ export default function SettingsPage() {
   const [seqPreviews, setSeqPreviews] = useState<{ BOQ?: string; QUOTATION?: string }>({});
   const [sequencesList, setSequencesList] = useState<any[]>([]);
   const [savingSeq, setSavingSeq] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
     if (!loading) {
@@ -169,6 +170,41 @@ export default function SettingsPage() {
 
   const handleBackupDownload = () => {
     window.open('/api/backup', '_blank');
+  };
+
+  const handleBackupRestore = async (file: File) => {
+    if (!confirm(`ยืนยันการนำเข้าข้อมูลจากไฟล์ "${file.name}"?\nระบบจะเพิ่มและอัปเดตข้อมูลโครงการ ลูกค้า และเอกสารโดยไม่ลบบัญชีผู้ใช้งานเดิม`)) {
+      return;
+    }
+    setRestoring(true);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await fetch('/api/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsed),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const r = data.restored || {};
+        alert(
+          `กู้คืนข้อมูลสำเร็จ:\n` +
+          `- ลูกค้า: ${r.customers || 0} รายการ\n` +
+          `- โครงการ: ${r.projects || 0} โครงการ\n` +
+          `- เอกสาร: ${r.documents || 0} ฉบับ (${r.revisions || 0} Revision)`
+        );
+        const settsRes = await fetch('/api/settings').then((x) => x.json()).catch(() => null);
+        if (settsRes?.settings) setSettings(settsRes.settings);
+        await loadSequences();
+      } else {
+        alert(data.error || 'นำเข้าไฟล์สำรองข้อมูลไม่สำเร็จ');
+      }
+    } catch {
+      alert('ไฟล์ JSON ไม่ถูกต้อง หรือไม่สามารถอ่านไฟล์ได้');
+    } finally {
+      setRestoring(false);
+    }
   };
 
   if (loading || user?.role !== 'admin') return <div className="p-8 text-center text-slate-400">กำลังตรวจสอบสิทธิ์...</div>;
@@ -538,35 +574,53 @@ export default function SettingsPage() {
 
         {/* Backup & Disaster Recovery Section */}
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
             <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
               <Database className="w-4 h-4 text-blue-600" />
-              การสำรองข้อมูลฐานข้อมูล (Database Backup)
+              การสำรองและกู้คืนข้อมูลฐานข้อมูล (Database Backup &amp; Restore)
             </h3>
-            <button
-              type="button"
-              onClick={handleBackupDownload}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs"
-            >
-              <Download className="w-4 h-4" />
-              ดาวน์โหลดไฟล์สำรองข้อมูล (JSON Backup)
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs cursor-pointer">
+                <Upload className="w-4 h-4" />
+                <span>{restoring ? 'กำลังนำเข้า...' : 'กู้คืนข้อมูลจากไฟล์ (JSON Restore)'}</span>
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  disabled={restoring}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleBackupRestore(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleBackupDownload}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs"
+              >
+                <Download className="w-4 h-4" />
+                ดาวน์โหลดไฟล์สำรองข้อมูล (JSON Backup)
+              </button>
+            </div>
           </div>
 
           <div className="text-xs text-slate-600 space-y-2">
             <p>
-              • <strong>ความสมบูรณ์ของฐานข้อมูล:</strong> ระบบใช้ฐานข้อมูลเชิงสัมพันธ์ PostgreSQL (Railway)
+              • <strong>ความสมบูรณ์ของฐานข้อมูล:</strong> ระบบใช้ฐานข้อมูลเชิงสัมพันธ์ PostgreSQL
               พร้อม Prisma ORM รองรับ ACID Transaction เต็มรูปแบบ มี Foreign Keys
               และแยกลำดับ Revision ไว้อย่างชัดเจน
             </p>
             <p>
               • <strong>การสำรองข้อมูล (Backup):</strong> สามารถกดปุ่ม{' '}
               <span className="font-bold text-emerald-800">&quot;ดาวน์โหลดไฟล์สำรองข้อมูล&quot;</span>{' '}
-              ด้านบน เพื่อบันทึกข้อมูลเอกสาร Revision ลูกค้า โครงการ และประวัติ Audit Log ทั้งหมดเป็นไฟล์ JSON เก็บไว้ได้โดยตรง
+              ด้านบน เพื่อบันทึกข้อมูลเอกสาร Revision ลูกค้า โครงการ สิทธิ์ทีมงานในโครงการ และประวัติ Audit Log ทั้งหมดเป็นไฟล์ JSON เก็บไว้ได้โดยตรง
             </p>
             <p>
-              • <strong>การกู้คืนข้อมูล (Restore):</strong> สามารถนำเข้าข้อมูลจากไฟล์ JSON Backup
-              หรือจัดการ Snapshot / Backup ผ่านหน้าแดชบอร์ดของ Railway PostgreSQL โดยตรง
+              • <strong>การกู้คืนข้อมูล (Restore):</strong> กดปุ่ม{' '}
+              <span className="font-bold text-blue-700">&quot;กู้คืนข้อมูลจากไฟล์ (JSON Restore)&quot;</span>{' '}
+              เพื่อนำเข้าข้อมูลลูกค้า โครงการ และเอกสาร BOQ จากไฟล์ JSON Backup กลับเข้าระบบอย่างปลอดภัยโดยไม่กระทบสิทธิ์ผู้ใช้งานเดิม
             </p>
           </div>
         </div>

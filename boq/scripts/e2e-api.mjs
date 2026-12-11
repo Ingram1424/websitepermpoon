@@ -322,12 +322,16 @@ ok('ADMIN cannot delete account with document history', r.status === 409, `${r.s
 r = await admin.call('DELETE', '/api/users', { id: adminUserId });
 ok('ADMIN cannot delete own account', r.status === 400, r.status);
 
-// ---------- Backup content
+// ---------- Backup content & restore
+r = await pm.call('POST', '/api/backup', { data: {} });
+ok('BACKUP restore forbidden for non-admin', r.status === 403, r.status);
 r = await admin.call('GET', '/api/backup');
 const txt = JSON.stringify(r.json);
 ok('BACKUP admin ok', r.status === 200, r.status);
 ok('BACKUP has no passwordHash / API keys', !/passwordHash|geminiApiKey|\$2[aby]\$/.test(txt));
 ok('BACKUP contains the test document', txt.includes(doc?.documentNumber || '@@'));
+r = await admin.call('POST', '/api/backup', r.json);
+ok('BACKUP restore admin round-trip ok', r.status === 200 && r.json?.success === true && (r.json?.restored?.documents || 0) >= 1, `${r.status} ${JSON.stringify(r.json)}`);
 
 // ---------- Dashboard + logout
 r = await admin.call('GET', '/api/dashboard/stats');
