@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap');
-
 /* TH Sarabun PSK (ฟอนต์ฟรีของ SIPA) — โหลดจากเครื่องผู้ใช้ก่อน แล้วค่อยใช้ไฟล์ใน /public/fonts
    วางไฟล์: THSarabunPSK.ttf, THSarabunPSK-Bold.ttf, THSarabunPSK-Italic.ttf, THSarabunPSK-BoldItalic.ttf
    ถ้ายังไม่มีไฟล์ จะ fallback เป็น Sarabun */

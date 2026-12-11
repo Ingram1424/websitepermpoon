@@ -52,24 +52,29 @@ export default function ProjectsPage() {
     if (!loading && !user) router.push('/login');
   }, [user, loading, router]);
 
-  const loadData = async () => {
-    setFetching(true);
+  const loadMasterData = async () => {
     try {
-      const [projRes, custRes, yearsRes, locsRes] = await Promise.all([
-        fetch(`/api/projects?q=${encodeURIComponent(search)}`),
+      const [custRes, yearsRes, locsRes] = await Promise.all([
         fetch('/api/customers'),
         fetch('/api/years'),
         fetch('/api/locations'),
       ]);
-      const p = await projRes.json();
-      const c = await custRes.json();
-      const y = await yearsRes.json();
-      const l = await locsRes.json();
-
-      setProjects(p.projects || []);
+      const [c, y, l] = await Promise.all([custRes.json(), yearsRes.json(), locsRes.json()]);
       setCustomers(c.customers || []);
       setDbYears(y.years || []);
       setDbLocations(l.locations || []);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const loadData = async (qOverride?: string) => {
+    setFetching(true);
+    try {
+      const q = qOverride !== undefined ? qOverride : search;
+      const projRes = await fetch(`/api/projects?q=${encodeURIComponent(q)}`);
+      const p = await projRes.json();
+      setProjects(p.projects || []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -78,8 +83,18 @@ export default function ProjectsPage() {
   };
 
   useEffect(() => {
-    if (user) loadData();
-  }, [user, search]);
+    if (user?.id) {
+      loadMasterData();
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const timer = setTimeout(() => {
+      loadData(search);
+    }, search ? 180 : 0);
+    return () => clearTimeout(timer);
+  }, [user?.id, search]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,7 +159,7 @@ export default function ProjectsPage() {
         setShowYearModal(false);
         setNewYearInput('');
         setNewYearLabel('');
-        await loadData();
+        await Promise.all([loadData(), loadMasterData()]);
         setSelectedYear(String(num));
       } else {
         alert(data.error || 'ไม่สามารถเพิ่มปีได้');
@@ -181,7 +196,7 @@ export default function ProjectsPage() {
         setNewLocName('');
         setNewLocAddress('');
         setNewLocNotes('');
-        await loadData();
+        await Promise.all([loadData(), loadMasterData()]);
         setSelectedLocation(addedName);
         if (showModal) {
           setWorkingLocation(addedName);

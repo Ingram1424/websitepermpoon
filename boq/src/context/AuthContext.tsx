@@ -45,7 +45,22 @@ export function AuthProvider({
       const res = await fetch('/api/auth/me');
       if (res.ok) {
         const data = await res.json();
-        setUser(data.user);
+        const nextUser = data.user as AuthUser | null;
+        setUser((prev) => {
+          if (
+            prev &&
+            nextUser &&
+            prev.id === nextUser.id &&
+            prev.username === nextUser.username &&
+            prev.name === nextUser.name &&
+            prev.role === nextUser.role &&
+            prev.email === nextUser.email &&
+            (prev.customerId ?? null) === (nextUser.customerId ?? null)
+          ) {
+            return prev;
+          }
+          return nextUser;
+        });
       } else {
         setUser(null);
       }
@@ -60,6 +75,10 @@ export function AuthProvider({
     const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
     if (initialUser && pathname !== '/' && pathname !== '/login' && nav?.type === 'reload') {
       window.location.replace('/');
+      return;
+    }
+    if (initialUser !== null || pathname === '/login') {
+      setLoading(false);
       return;
     }
     fetchCurrentUser();

@@ -122,10 +122,10 @@ function DocumentsPageContent() {
   };
 
   useEffect(() => {
-    if (user) {
+    if (user?.id) {
       loadMasterData();
     }
-  }, [user]);
+  }, [user?.id]);
 
   const fetchDocuments = async () => {
     setFetching(true);
