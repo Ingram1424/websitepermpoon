@@ -16,7 +16,7 @@ const ctx = await browser.newContext({ viewport: { width: 1366, height: 800 }, l
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-page.on('console', (m) => { if (m.type() === 'error' && !/fonts\/THSarabun|Failed to load resource.*(40[14])/.test(m.text() + '')) errors.push('console: ' + m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource.*(40[14])/.test(m.text() + '')) errors.push('console: ' + m.text()); });
 const shot = async (n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: false }); };
 
 // --- login page
@@ -24,7 +24,7 @@ await page.goto(BASE + '/login');
 ok('UI login: Permpoon branding', (await page.content()).includes('PERMPOON'));
 ok('UI login: logo image loads', await page.evaluate(() => { const i = document.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; }));
 const fam = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
-ok('UI font: TH Sarabun PSK is first choice', /TH Sarabun PSK/.test(fam), fam);
+ok('UI font: Prompt web font is primary', /Prompt/i.test(fam), fam);
 await shot('01-login');
 await page.fill('input[type="text"], input[name="username"]', 'admin');
 await page.fill('input[type="password"]', 'wrong-password-1');

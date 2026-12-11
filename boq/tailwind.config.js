@@ -23,7 +23,8 @@ module.exports = {
         },
       },
       fontFamily: {
-        sans: ['TH Sarabun PSK', 'Sarabun', 'system-ui', '-apple-system', 'sans-serif'],
+        sans: ['var(--font-prompt)', 'Prompt', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+        mono: ['var(--font-prompt)', 'Prompt', 'system-ui', '-apple-system', 'sans-serif'],
       },
     },
   },

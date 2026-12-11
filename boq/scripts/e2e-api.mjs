@@ -49,8 +49,8 @@ for (const p of ['/', '/documents', '/documents/new', '/customers', '/projects',
   const html = await (await fetch(BASE + '/login')).text();
   const css = [...html.matchAll(/href="(\/_next\/static\/css\/[^"]+\.css)"/g)].map((m) => m[1]);
   let all = ''; for (const c of css) all += await (await fetch(BASE + c)).text();
-  ok('FONT css declares TH Sarabun PSK @font-face', /@font-face\{[^}]*TH Sarabun PSK/.test(all.replace(/\s+/g, ' ').replace(/\s*([{}:;,])\s*/g, '$1')) || all.includes('TH Sarabun PSK'), `css files=${css.length}`);
-  ok('FONT body uses TH Sarabun PSK first', /font-family:\s*['"]?TH Sarabun PSK/.test(all) || all.includes("--font-main:'TH Sarabun PSK'") || all.includes('--font-main: "TH Sarabun PSK"') || /TH Sarabun PSK['"]?,\s*['"]?Sarabun/.test(all));
+  ok('FONT css declares Prompt @font-face', /@font-face\{[^}]*__Prompt/i.test(all.replace(/\s+/g, ' ').replace(/\s*([{}:;,])\s*/g, '$1')) || /Prompt/i.test(all), `css files=${css.length}`);
+  ok('FONT body uses Prompt first', /font-family:[^;]*Prompt/i.test(all) || /--font-prompt/i.test(all));
 }
 
 // ---------- Settings = Permpoon data

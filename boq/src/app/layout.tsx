@@ -1,8 +1,16 @@
 import type { Metadata, Viewport } from 'next';
+import { Prompt } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { Sidebar } from '@/components/Sidebar';
 import { getCurrentUser } from '@/lib/auth';
+
+const prompt = Prompt({
+  subsets: ['thai', 'latin'],
+  weight: ['300', '400', '500', '600', '700'],
+  display: 'swap',
+  variable: '--font-prompt',
+});
 
 export const metadata: Metadata = {
   title: 'ระบบใบเสนอราคาและ BOQ | เพิ่มพูน คอนทรัคชั่น',
@@ -34,8 +42,8 @@ export default async function RootLayout({
       }
     : null;
   return (
-    <html lang="th">
-      <body className="min-h-screen bg-slate-50 antialiased flex flex-col md:flex-row text-slate-800 md:h-screen md:overflow-hidden">
+    <html lang="th" className={prompt.variable}>
+      <body className={`${prompt.className} font-sans min-h-screen bg-slate-50 antialiased flex flex-col md:flex-row text-slate-800 md:h-screen md:overflow-hidden`}>
         <AuthProvider initialUser={initialUser}>
           <Sidebar />
           <main className="flex-1 flex flex-col min-w-0 min-h-screen md:min-h-0 md:h-screen md:overflow-y-auto">
