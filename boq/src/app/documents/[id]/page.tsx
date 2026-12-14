@@ -1095,11 +1095,11 @@ export default function DocumentDetailPage() {
                 </Link>}
               </div>
 
-              <div className="border border-slate-800 grid grid-cols-1 md:grid-cols-3 text-center text-xs divide-y md:divide-y-0 md:divide-x divide-slate-800 bg-white">
-                {/* Col 1: ผู้ตกลงรับราคา */}
+              <div className="border border-slate-800 grid grid-cols-1 md:grid-cols-2 text-center text-xs divide-y md:divide-y-0 md:divide-x divide-slate-800 bg-white">
+                {/* Col 1: ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น */}
                 <div className="p-4 flex flex-col justify-between min-h-[140px]">
-                  <div className="font-bold text-slate-900">ผู้ตกลงรับราคา</div>
-                  <div className="my-auto flex flex-col items-center justify-center">
+                  <div className="font-bold text-slate-900">ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น</div>
+                  <div className="my-auto flex flex-col items-center justify-center pt-2">
                     {activeRev?.clientSignatureUrl ? (
                       <img
                         src={activeRev.clientSignatureUrl}
@@ -1109,11 +1109,12 @@ export default function DocumentDetailPage() {
                     ) : activeRev?.clientSignerName ? (
                       <div className="font-bold text-slate-800 text-xs mb-1">{activeRev.clientSignerName}</div>
                     ) : null}
-                    <div className="w-full border-b border-dashed border-slate-300 max-w-[170px] mt-1"></div>
+                    <div className="w-full border-b border-dashed border-slate-400 max-w-[190px] mt-1"></div>
+                    <div className="font-bold text-slate-900 mt-1">ผู้อนุมัติการสั่งซื้อ</div>
                   </div>
-                  <div className="mt-auto flex items-end justify-center gap-1.5 w-full max-w-[170px] mx-auto text-[11px] text-slate-700">
+                  <div className="mt-auto flex items-end justify-start pl-4 gap-1.5 w-full max-w-[220px] mx-auto text-[11px] text-slate-700">
                     <span className="shrink-0 pb-0.5">วันที่</span>
-                    <div className="flex-1 border-b border-dashed border-slate-300 relative flex items-center justify-center h-4">
+                    <div className="flex-1 border-b border-dotted border-slate-400 relative flex items-center justify-center h-4">
                       {activeRev?.clientSignedDate ? (
                         <span className="font-mono text-xs text-slate-800 absolute bottom-0.5 text-center">
                           {new Date(activeRev.clientSignedDate).toLocaleDateString('th-TH')}
@@ -1123,65 +1124,26 @@ export default function DocumentDetailPage() {
                   </div>
                 </div>
 
-                {/* Col 2: ผู้จัดทำและเสนอราคา */}
+                {/* Col 2: ผู้มีอำนาจลงนาม (AUTHORIZED SIGNATURE) */}
                 <div className="p-4 flex flex-col justify-between min-h-[140px]">
-                  <div className="font-bold text-slate-900">ผู้จัดทำและเสนอราคา</div>
-                  <div className="my-auto flex flex-col items-center justify-center">
-                    {activeRev?.preparedSignatureUrl ? (
-                      <img
-                        src={activeRev.preparedSignatureUrl}
-                        alt="Prepared Signature"
-                        className="h-10 object-contain mb-1"
-                      />
-                    ) : (
-                      <div className="font-bold text-slate-900 text-xs mb-1">
-                        {activeRev?.preparedBy || 'วรัญญา คำดำ'}
-                      </div>
-                    )}
-                    <div className="w-full border-b border-dashed border-slate-300 max-w-[170px]"></div>
-                  </div>
-                  <div className="mt-auto flex items-end justify-center gap-1.5 w-full max-w-[170px] mx-auto text-[11px] text-slate-700">
-                    <span className="shrink-0 pb-0.5">วันที่</span>
-                    <div className="flex-1 border-b border-dashed border-slate-300 relative flex items-center justify-center h-4">
-                      <span className="font-mono text-xs text-slate-800 absolute bottom-0.5 text-center">
-                        {activeRev?.preparedDate
-                          ? new Date(activeRev.preparedDate).toLocaleDateString('th-TH')
-                          : new Date(activeRev?.documentDate || document.createdAt).toLocaleDateString('th-TH')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Col 3: บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด */}
-                <div className="p-4 flex flex-col justify-between min-h-[140px]">
-                  <div className="font-bold text-slate-900">บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด</div>
                   <div className="my-auto flex flex-col items-center justify-center">
                     {activeRev?.approvedSignatureUrl ? (
                       <img
                         src={activeRev.approvedSignatureUrl}
                         alt="Signature"
-                        className="h-10 object-contain"
+                        className="h-11 object-contain mb-1"
                         onError={(e) => {
                           (e.target as HTMLElement).style.display = 'none';
                         }}
                       />
                     ) : (
-                      <div className="h-10"></div>
+                      <div className="h-11"></div>
                     )}
-                    <div className="w-full border-b border-dashed border-slate-300 max-w-[170px] mt-0.5"></div>
-                    <div className="font-bold text-slate-800 text-[11px] mt-1">
-                      {activeRev?.approvedBy || 'ผู้มีอำนาจลงนาม / AUTHORIZED SIGNATURE'}
+                    <div className="font-semibold text-slate-900 text-xs">
+                      (  {activeRev?.approvedBy || 'นายเด่นศักดิ์ พูลเพิ่ม'}  )
                     </div>
-                  </div>
-                  <div className="mt-auto flex items-end justify-center gap-1.5 w-full max-w-[170px] mx-auto text-[11px] text-slate-700">
-                    <span className="shrink-0 pb-0.5">วันที่</span>
-                    <div className="flex-1 border-b border-dashed border-slate-300 relative flex items-center justify-center h-4">
-                      <span className="font-mono text-xs text-slate-800 absolute bottom-0.5 text-center">
-                        {activeRev?.approvedDate
-                          ? new Date(activeRev.approvedDate).toLocaleDateString('th-TH')
-                          : new Date(activeRev?.documentDate || document.createdAt).toLocaleDateString('th-TH')}
-                      </span>
-                    </div>
+                    <div className="font-bold text-slate-900 text-xs mt-0.5">ผู้มีอำนาจลงนาม</div>
+                    <div className="font-bold text-slate-800 text-[11px] mt-0.5">(AUTHORIZED SIGNATURE)</div>
                   </div>
                 </div>
               </div>

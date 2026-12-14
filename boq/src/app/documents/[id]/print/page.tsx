@@ -13,6 +13,213 @@ const formatDescriptionTitle = (text: string) => {
   return text.replace(/^\s*\d+[\.\)\-\:\s]+\s*/, '').trim() || text.trim();
 };
 
+const formatParenApprover = (name: string) => {
+  const clean = (name || '').trim() || 'นายเด่นศักดิ์ พูลเพิ่ม';
+  return clean.startsWith('(') && clean.endsWith(')') ? clean : `(  ${clean}  )`;
+};
+
+function QuotationHeaderBlock({
+  company,
+  document,
+  activeRev,
+  formattedDocDate,
+}: {
+  company: any;
+  document: any;
+  activeRev: any;
+  formattedDocDate: string;
+}) {
+  const logoSrc =
+    company.logoUrl && company.logoUrl !== '/logo.png' ? company.logoUrl : '/logo-icon.png';
+  const proposerName =
+    activeRev?.preparedBy || activeRev?.contactPerson || document.contactPerson || '';
+  const contactTel =
+    activeRev?.contactPhone ||
+    document.contactPhone ||
+    (company.phone?.includes(',') ? company.phone.split(',')[0].trim() : company.phone) ||
+    '062-989-5256';
+  const attnText =
+    activeRev?.attnName || document.attnName || 'ผู้จัดการฝ่ายวิศวกรรม/ผู้เกี่ยวข้อง';
+
+  return (
+    <>
+      {/* Top Banner: Navy QUOTATION Box | PP Logo | Company Info */}
+      <div className="flex items-center justify-between gap-4 pb-2.5 border-b border-slate-500 mb-2.5">
+        <div
+          className="bg-[#002060] text-white px-6 py-3.5 text-center shrink-0 min-w-[205px]"
+          style={{
+            backgroundColor: '#002060',
+            WebkitPrintColorAdjust: 'exact',
+            printColorAdjust: 'exact',
+          }}
+        >
+          <div className="text-[22px] font-bold tracking-wider leading-tight">QUOTATION</div>
+          <div className="text-[15px] font-semibold mt-0.5 leading-snug">ใบเสนอราคา</div>
+        </div>
+
+        <div className="relative w-24 h-20 shrink-0 flex items-center justify-center">
+          <img
+            src={logoSrc}
+            alt="Permpoon Logo"
+            className="max-w-full max-h-full object-contain"
+            onError={(e) => {
+              (e.target as HTMLElement).style.display = 'none';
+            }}
+          />
+        </div>
+
+        <div className="flex-1 min-w-0 text-left space-y-0.5 text-black">
+          <h1 className="text-[15px] font-bold leading-snug">{company.companyNameTh}</h1>
+          <p className="text-[10.5px] font-semibold leading-snug">{company.address}</p>
+          <p className="text-[10.5px] font-semibold leading-snug">
+            E-mail {company.email || 'Phoemphoon.pp@gmail.com'}
+          </p>
+        </div>
+      </div>
+
+      {/* Customer (Borderless Left) & Document Meta (Bordered Right) */}
+      <div className="grid grid-cols-12 gap-4 text-[10.5px] mb-2.5">
+        <div className="col-span-7 py-1 space-y-1">
+          <div className="flex items-start gap-2">
+            <span className="font-bold w-14 shrink-0">เรียน</span>
+            <span className="font-semibold text-black">{attnText}</span>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="font-bold w-14 shrink-0">ลูกค้า</span>
+            <span className="font-semibold text-black">
+              {document.customerName || document.customer?.name || '-'}
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="font-bold w-14 shrink-0">ที่อยู่</span>
+            <span className="text-black">
+              {document.customerAddress || document.customer?.address || '-'}
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="font-bold w-14 shrink-0">ชื่องาน</span>
+            <span className="font-semibold text-black">{document.title}</span>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="font-bold w-14 shrink-0">สถานที่</span>
+            <span className="text-black">
+              {document.workingLocation || document.location?.name || '-'}
+            </span>
+          </div>
+        </div>
+
+        <div className="col-span-5 border border-black px-3 py-2 flex flex-col justify-between space-y-1">
+          <div className="flex items-baseline gap-2">
+            <span className="font-bold shrink-0">เลขที่ใบเสนอราคา :</span>
+            <span className="font-bold font-mono text-black">
+              {document.documentNumber}
+              {activeRev?.revisionCode && activeRev.revisionCode !== 'Rev.00' && (
+                <span className="ml-1 text-[9.5px] font-semibold text-slate-700">
+                  ({activeRev.revisionCode})
+                </span>
+              )}
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="font-bold shrink-0">วันที่ :</span>
+            <span className="font-semibold text-black">{formattedDocDate}</span>
+          </div>
+          <div className="flex items-end gap-2 pt-0.5">
+            <span className="font-bold shrink-0">ผู้เสนอราคา</span>
+            <span className="flex-1 border-b border-dashed border-black text-center font-semibold text-black pb-0.5 min-h-[16px]">
+              {proposerName}
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2 pt-1">
+            <span className="font-bold shrink-0">โทร.</span>
+            <span className="font-semibold text-black">{contactTel}</span>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function QuotationTableHeader() {
+  const headerCellStyle = {
+    backgroundColor: '#2F5597',
+    WebkitPrintColorAdjust: 'exact' as const,
+    printColorAdjust: 'exact' as const,
+  };
+  return (
+    <thead>
+      <tr className="bg-[#2F5597] text-white font-bold text-center" style={headerCellStyle}>
+        <th
+          rowSpan={2}
+          className="border border-white/80 border-l-black border-t-black p-1 w-9 bg-[#2F5597]"
+          style={headerCellStyle}
+        >
+          ลำดับ
+        </th>
+        <th
+          rowSpan={2}
+          className="border border-white/80 border-t-black p-1 text-center bg-[#2F5597]"
+          style={headerCellStyle}
+        >
+          รายการ
+        </th>
+        <th
+          rowSpan={2}
+          className="border border-white/80 border-t-black p-1 w-11 text-center bg-[#2F5597]"
+          style={headerCellStyle}
+        >
+          หน่วย
+        </th>
+        <th
+          rowSpan={2}
+          className="border border-white/80 border-t-black p-1 w-13 text-center bg-[#2F5597]"
+          style={headerCellStyle}
+        >
+          จำนวน
+        </th>
+        <th
+          colSpan={2}
+          className="border border-white/80 border-t-black p-1 text-center bg-[#2F5597]"
+          style={headerCellStyle}
+        >
+          Material Charge
+        </th>
+        <th
+          colSpan={2}
+          className="border border-white/80 border-t-black p-1 text-center bg-[#2F5597]"
+          style={headerCellStyle}
+        >
+          Labour Charge
+        </th>
+        <th
+          rowSpan={2}
+          className="border border-white/80 border-r-black border-t-black p-1 w-18 text-center bg-[#2F5597]"
+          style={headerCellStyle}
+        >
+          Total
+        </th>
+      </tr>
+      <tr
+        className="bg-[#2F5597] text-white font-bold text-center text-[9.5px]"
+        style={headerCellStyle}
+      >
+        <th className="border border-white/80 border-b-black p-1 w-14 bg-[#2F5597]" style={headerCellStyle}>
+          Qty / Price
+        </th>
+        <th className="border border-white/80 border-b-black p-1 w-16 bg-[#2F5597]" style={headerCellStyle}>
+          Amount
+        </th>
+        <th className="border border-white/80 border-b-black p-1 w-14 bg-[#2F5597]" style={headerCellStyle}>
+          Qty/ Price
+        </th>
+        <th className="border border-white/80 border-b-black p-1 w-16 bg-[#2F5597]" style={headerCellStyle}>
+          Amount
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
 function DocumentPrintContent() {
   const { id } = useParams() as { id: string };
   const router = useRouter();
@@ -237,7 +444,6 @@ function DocumentPrintContent() {
   for (let i = 0; i < photos.length; i += 2) {
     photoPages.push(photos.slice(i, i + 2));
   }
-  const totalPages = photos.length > 0 ? 1 + photoPages.length : 1;
 
   let effectiveItemLines = 0;
   (activeRev?.categories || []).forEach((cat: any) => {
@@ -399,144 +605,19 @@ function DocumentPrintContent() {
       <div className="print-sheet max-w-[210mm] mx-auto bg-white p-[12mm] shadow-2xl print:shadow-none print:p-[10mm] print:max-w-none print:w-full min-h-[297mm] flex flex-col justify-start leading-normal text-black box-border">
         {/* Main Quotation Container */}
         <div className="flex-1 flex flex-col">
-          {/* Header & Logo */}
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-3.5">
-              {/* Logo */}
-              <div className="relative w-36 h-20 shrink-0">
-                <img
-                  src={company.logoUrl || '/logo.png'}
-                  alt="Permpoon Logo"
-                  className="w-full h-full object-contain object-left"
-                  onError={(e) => {
-                    // fallback if local image fails
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
-                />
-              </div>
-
-              <div className="space-y-0.5">
-                <h1 className="text-base font-bold text-blue-900 leading-tight">
-                  {company.companyNameTh}
-                </h1>
-                <h2 className="text-sm font-bold text-blue-900 tracking-wide">
-                  {company.companyNameEn}
-                </h2>
-                <p className="text-[10px] text-black whitespace-nowrap">
-                  {company.address}
-                </p>
-                <p className="text-[10px] text-black whitespace-nowrap">
-                  เบอร์โทร (Tel). {company.phone?.includes(',') ? company.phone.split(',')[0].trim() : company.phone} , E-mail {company.email}
-                </p>
-              </div>
-            </div>
-
-            {/* Top Right Rounded Box */}
-            <div className="border border-black rounded-xl px-7 py-2.5 text-center shrink-0">
-              <div className="text-sm font-bold tracking-wide">Quotation</div>
-              <div className="text-sm font-bold">ใบเสนอราคา</div>
-            </div>
-          </div>
-
-          {/* Info Block (Customer & Document Details) */}
-          <div className="border border-black grid grid-cols-12 text-[10.5px] mb-3">
-            {/* Left Column: Customer */}
-            <div className="col-span-7 p-2 space-y-0.5 border-r border-black">
-              <div className="flex">
-                <span className="font-bold w-16 shrink-0">ลูกค้า :</span>
-                <span className="font-semibold text-black">
-                  {document.customerName || document.customer?.name || '-'}
-                </span>
-              </div>
-              <div className="flex items-start">
-                <span className="font-bold w-16 shrink-0">ที่อยู่ :</span>
-                <span className="text-black">
-                  {document.customerAddress || document.customer?.address || '-'}
-                </span>
-              </div>
-              <div className="flex items-start">
-                <span className="font-bold w-16 shrink-0">ชื่องาน</span>
-                <span className="font-semibold text-black">{document.title}</span>
-              </div>
-              <div className="flex items-start">
-                <span className="font-bold w-16 shrink-0">สถานที่</span>
-                <span className="text-black">
-                  {document.workingLocation || document.location?.name || '-'}
-                </span>
-              </div>
-              <div className="flex">
-                <span className="font-bold w-16 shrink-0">เรียน</span>
-                <span className="font-semibold text-black">
-                  {activeRev?.attnName || document.attnName || 'ผู้จัดการฝ่ายวิศวกรรม'}
-                </span>
-              </div>
-            </div>
-
-            {/* Right Column: Meta */}
-            <div className="col-span-5 p-2 space-y-0.5">
-              <div className="flex justify-between">
-                <span className="font-bold">QUOTATION NO :</span>
-                <span className="font-bold font-mono text-black">
-                  {document.documentNumber}
-                  {activeRev?.revisionCode && activeRev.revisionCode !== 'Rev.00' && (
-                    <span className="ml-1 text-[9.5px] font-semibold text-slate-700">({activeRev.revisionCode})</span>
-                  )}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-bold">วันที่ / DATE :</span>
-                <span className="text-black">{formattedDocDate}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-bold">CONTACT :</span>
-                <span className="text-black">
-                  {activeRev?.contactPerson || document.contactPerson || '-'}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-bold">โทรศัพท์ :</span>
-                <span className="text-black">
-                  {activeRev?.contactPhone || document.contactPhone || '-'}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-bold">หน้า :</span>
-                <span className="text-black">{totalPages > 1 ? `1 / ${totalPages}` : '1'}</span>
-              </div>
-            </div>
-          </div>
+          <QuotationHeaderBlock
+            company={company}
+            document={document}
+            activeRev={activeRev}
+            formattedDocDate={formattedDocDate}
+          />
 
           {/* Table of BOQ Items */}
           <table className="w-full border-collapse border border-black text-[10px] mb-0">
-            <thead>
-              {/* Row 1 of Table Header */}
-              <tr
-                className="bg-[#a9d18e] text-black font-bold text-center border-b border-black"
-                style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-              >
-                <th rowSpan={2} className="border border-black p-1 w-8 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Items</th>
-                <th rowSpan={2} className="border border-black p-1 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Description</th>
-                <th rowSpan={2} className="border border-black p-1 w-10 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Unit</th>
-                <th rowSpan={2} className="border border-black p-1 w-12 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Quantity</th>
-                <th colSpan={2} className="border border-black p-1 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Material Charge</th>
-                <th colSpan={2} className="border border-black p-1 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Labour Charge</th>
-                <th rowSpan={2} className="border border-black p-1 w-16 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Total</th>
-              </tr>
-              {/* Row 2 of Table Header */}
-              <tr
-                className="bg-[#a9d18e] text-black font-bold text-center border-b border-black text-[9.5px]"
-                style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-              >
-                <th className="border border-black p-1 w-14 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Qty / Price</th>
-                <th className="border border-black p-1 w-14 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Amount</th>
-                <th className="border border-black p-1 w-14 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Qty/ Price</th>
-                <th className="border border-black p-1 w-14 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Amount</th>
-              </tr>
-            </thead>
+            <QuotationTableHeader />
             <tbody>
               {(activeRev?.categories || []).map((cat: any, cIdx: number) => {
                 const items = cat.items || [];
-                // Check if this category represents a direct single line item (e.g. Item 2: งาน Protection)
                 const isSingleItemCategory =
                   items.length === 1 &&
                   (cat.name.trim() === items[0].description?.trim() ||
@@ -546,7 +627,6 @@ function DocumentPrintContent() {
                     !items[0].description?.trim());
 
                 if (isSingleItemCategory) {
-                  // Render directly as the numbered line item on ONE single line!
                   const it = items[0];
                   const q = Number(it.quantity) || 0;
                   const mPrice = Number(it.materialPrice) || 0;
@@ -563,73 +643,61 @@ function DocumentPrintContent() {
 
                   return (
                     <tr key={cat.id || cIdx} className="align-top">
-                      <td className="border-x border-black p-1 text-center font-mono align-top">
+                      <td className="border-x border-black px-1 py-1 text-center font-mono align-top">
                         {cIdx + 1}
                       </td>
-                      <td className="border-r border-black p-1">
+                      <td className="border-r border-black px-1.5 py-1">
                         <div className="font-semibold text-black whitespace-pre-line">
                           {formatDescriptionTitle(cat.name || it.description)}
                         </div>
                         {it.specification && (
-                          <div className="text-black whitespace-pre-line pl-2 text-[9.5px]">
+                          <div className="text-black whitespace-pre-line pl-1.5 text-[9.5px] leading-snug">
                             {it.specification}
                           </div>
                         )}
                       </td>
-                      <td className="border-r border-black p-1 text-center font-medium">
+                      <td className="border-r border-black px-1 py-1 text-center font-medium">
                         {it.unit || 'JOB'}
                       </td>
-                      <td className="border-r border-black p-1 text-center font-mono">
+                      <td className="border-r border-black px-1 py-1 text-center font-mono font-semibold">
                         {q || 1}
                       </td>
-                      <td className="border-r border-black p-1 text-right font-mono">
+                      <td className="border-r border-black px-1 py-1 text-right font-mono font-semibold">
                         {mPrice > 0 ? mPrice.toLocaleString('th-TH') : '-'}
                       </td>
-                      <td className="border-r border-black p-1 text-right font-mono">
+                      <td className="border-r border-black px-1 py-1 text-right font-mono font-semibold">
                         {mAmt > 0 ? mAmt.toLocaleString('th-TH') : '-'}
                       </td>
-                      <td className="border-r border-black p-1 text-right font-mono">
+                      <td className="border-r border-black px-1 py-1 text-right font-mono font-semibold">
                         {lPrice > 0 ? lPrice.toLocaleString('th-TH') : '-'}
                       </td>
-                      <td className="border-r border-black p-1 text-right font-mono">
+                      <td className="border-r border-black px-1 py-1 text-right font-mono font-semibold">
                         {lAmt > 0 ? lAmt.toLocaleString('th-TH') : '-'}
                       </td>
-                      <td className="border-r border-black p-1 text-right font-mono font-semibold">
+                      <td className="border-r border-black px-1 py-1 text-right font-mono font-bold">
                         {rowTotal > 0 ? rowTotal.toLocaleString('th-TH') : '-'}
                       </td>
                     </tr>
                   );
                 }
 
-                // If content is not long (<= 45 chars) that would overlap into Unit:
-                // "ถ้าเนื้อหาไม่ได้ยาวทับเส้นก็ขีดตรงเลยไม่ต้องเว้น"
-                const isLongTitle = cat.name.length > 45;
-
                 return (
                   <React.Fragment key={cat.id || cIdx}>
                     {/* Category Header Row */}
-                    <tr className="font-bold align-top">
-                      <td className="border-x border-black p-1 text-center font-mono">
+                    <tr className="font-semibold align-top">
+                      <td className="border-x border-black px-1 py-1 text-center font-mono">
                         {cIdx + 1}
                       </td>
-                      {isLongTitle ? (
-                        <td colSpan={2} className="border-r border-black p-1 font-bold text-black align-top">
-                          {formatDescriptionTitle(cat.name)}
-                        </td>
-                      ) : (
-                        <>
-                          <td className="border-r border-black p-1 font-bold text-black align-top">
-                            {formatDescriptionTitle(cat.name)}
-                          </td>
-                          <td className="border-r border-black p-1"></td>
-                        </>
-                      )}
-                      <td className="border-r border-black p-1"></td>
-                      <td className="border-r border-black p-1"></td>
-                      <td className="border-r border-black p-1"></td>
-                      <td className="border-r border-black p-1"></td>
-                      <td className="border-r border-black p-1"></td>
-                      <td className="border-r border-black p-1"></td>
+                      <td className="border-r border-black px-1.5 py-1 font-semibold text-black align-top">
+                        {formatDescriptionTitle(cat.name)}
+                      </td>
+                      <td className="border-r border-black px-1 py-1"></td>
+                      <td className="border-r border-black px-1 py-1"></td>
+                      <td className="border-r border-black px-1 py-1"></td>
+                      <td className="border-r border-black px-1 py-1"></td>
+                      <td className="border-r border-black px-1 py-1"></td>
+                      <td className="border-r border-black px-1 py-1"></td>
+                      <td className="border-r border-black px-1 py-1"></td>
                     </tr>
 
                     {/* Items Rows */}
@@ -648,7 +716,9 @@ function DocumentPrintContent() {
                       const rowTotal = mAmt + lAmt > 0 ? mAmt + lAmt : Number(it.amount) || 0;
 
                       const rawSubDesc = (it.description || '').trim();
-                      const isSelfSub = rawSubDesc === (cat.name || '').trim() || formatDescriptionTitle(rawSubDesc) === formatDescriptionTitle(cat.name || '');
+                      const isSelfSub =
+                        rawSubDesc === (cat.name || '').trim() ||
+                        formatDescriptionTitle(rawSubDesc) === formatDescriptionTitle(cat.name || '');
                       const formattedSubDesc =
                         isSelfSub || !rawSubDesc
                           ? rawSubDesc
@@ -658,39 +728,36 @@ function DocumentPrintContent() {
 
                       return (
                         <tr key={it.id} className="align-top">
-                          <td className="border-x border-black p-1 text-center font-mono text-slate-500"></td>
-                          <td className="border-r border-black p-1">
-                            <div className={`text-black whitespace-pre-line ${isSelfSub ? 'font-bold' : 'font-normal pl-2'}`}>
+                          <td className="border-x border-black px-1 py-0.5 text-center font-mono text-slate-500"></td>
+                          <td className="border-r border-black px-1.5 py-0.5">
+                            <div className={`text-black whitespace-pre-line ${isSelfSub ? 'font-semibold' : 'font-normal pl-1'}`}>
                               {formattedSubDesc}
                             </div>
                             {it.specification && (
-                              <div className="text-black whitespace-pre-line pl-2 text-[9.5px]">
+                              <div className="text-black whitespace-pre-line pl-2 text-[9.5px] leading-snug">
                                 {it.specification}
                               </div>
                             )}
                           </td>
-                          <td className="border-r border-black p-1 text-center font-medium">
+                          <td className="border-r border-black px-1 py-0.5 text-center font-medium">
                             {it.unit || 'JOB'}
                           </td>
-                          <td className="border-r border-black p-1 text-center font-mono">
+                          <td className="border-r border-black px-1 py-0.5 text-center font-mono font-semibold">
                             {q || 1}
                           </td>
-                          {/* Material Charge */}
-                          <td className="border-r border-black p-1 text-right font-mono">
+                          <td className="border-r border-black px-1 py-0.5 text-right font-mono font-semibold">
                             {mPrice > 0 ? mPrice.toLocaleString('th-TH') : '-'}
                           </td>
-                          <td className="border-r border-black p-1 text-right font-mono">
+                          <td className="border-r border-black px-1 py-0.5 text-right font-mono font-semibold">
                             {mAmt > 0 ? mAmt.toLocaleString('th-TH') : '-'}
                           </td>
-                          {/* Labour Charge */}
-                          <td className="border-r border-black p-1 text-right font-mono">
+                          <td className="border-r border-black px-1 py-0.5 text-right font-mono font-semibold">
                             {lPrice > 0 ? lPrice.toLocaleString('th-TH') : '-'}
                           </td>
-                          <td className="border-r border-black p-1 text-right font-mono">
+                          <td className="border-r border-black px-1 py-0.5 text-right font-mono font-semibold">
                             {lAmt > 0 ? lAmt.toLocaleString('th-TH') : '-'}
                           </td>
-                          {/* Total */}
-                          <td className="border-r border-black p-1 text-right font-mono font-semibold">
+                          <td className="border-r border-black px-1 py-0.5 text-right font-mono font-bold">
                             {rowTotal > 0 ? rowTotal.toLocaleString('th-TH') : '-'}
                           </td>
                         </tr>
@@ -700,7 +767,7 @@ function DocumentPrintContent() {
                 );
               })}
 
-              {/* Single tall spacer row extending vertical column lines to the bottom WITHOUT any horizontal lines */}
+              {/* Vertical spacer row extending column borders cleanly down to summary row */}
               <tr style={{ height: `${spacerHeight}mm` }}>
                 <td className="border-x border-black"></td>
                 <td className="border-r border-black"></td>
@@ -713,216 +780,147 @@ function DocumentPrintContent() {
                 <td className="border-r border-black"></td>
               </tr>
 
-              {/* Summary Row for Material and Labour (Blue background matching the standard sample) */}
-              <tr
-                className="border border-black font-bold text-[10px] bg-[#b4c6e7]"
-                style={{ backgroundColor: '#b4c6e7', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-              >
-                <td
-                  colSpan={4}
-                  className="border border-black p-1.5 text-center font-bold bg-[#b4c6e7]"
-                  style={{ backgroundColor: '#b4c6e7', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                >
+              {/* Summary Row for Material and Labour */}
+              <tr className="border border-black font-bold text-[10px] bg-white">
+                <td colSpan={4} className="border border-black p-1.5 text-center font-bold">
                   สรุปหมวดค่าแรงงานและอุปกรณ์
                 </td>
-                <td
-                  className="border border-black p-1.5 text-center bg-[#b4c6e7]"
-                  style={{ backgroundColor: '#b4c6e7', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                >
-                  -
-                </td>
-                <td
-                  className="border border-black p-1.5 text-right font-mono bg-[#b4c6e7]"
-                  style={{ backgroundColor: '#b4c6e7', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                >
+                <td className="border border-black p-1.5 text-center"></td>
+                <td className="border border-black p-1.5 text-right font-mono">
                   {totalMaterial > 0 ? totalMaterial.toLocaleString('th-TH') : '-'}
                 </td>
-                <td
-                  className="border border-black p-1.5 text-center bg-[#b4c6e7]"
-                  style={{ backgroundColor: '#b4c6e7', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                >
-                  -
-                </td>
-                <td
-                  className="border border-black p-1.5 text-right font-mono bg-[#b4c6e7]"
-                  style={{ backgroundColor: '#b4c6e7', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                >
+                <td className="border border-black p-1.5 text-center"></td>
+                <td className="border border-black p-1.5 text-right font-mono">
                   {totalLabour > 0 ? totalLabour.toLocaleString('th-TH') : '-'}
                 </td>
-                <td
-                  className="border border-black p-1.5 text-right font-mono bg-[#b4c6e7]"
-                  style={{ backgroundColor: '#b4c6e7', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                >
+                <td className="border border-black p-1.5 text-right font-mono font-bold">
                   {subtotal.toLocaleString('th-TH')}
                 </td>
               </tr>
 
-              {/* Remarks & Financial Totals Rows (inside table so all vertical lines align 100% straight) */}
+              {/* Remarks & Financial Totals Rows */}
               <tr>
-                {/* Left side: Remarks & Terms (Spans columns 1 to 4) */}
                 <td colSpan={4} rowSpan={showProfit ? 5 : 4} className="border-x border-b border-black p-2.5 align-top">
                   <div className="space-y-1 text-[10px]">
-                    <div className="font-bold">
+                    <div className="font-semibold">
                       หมายเหตุ : {activeRev?.notes || 'ระยะเวลาในการดำเนินงาน 30 วัน'}
                     </div>
                     {activeRev?.revisionReason && activeRev.revisionReason !== 'Initial Document' && (
-                      <div className="text-[10px] text-slate-800 font-semibold bg-slate-100 border border-slate-300 p-1.5 rounded mt-1">
+                      <div className="text-[9.5px] text-slate-800 font-semibold bg-slate-100 border border-slate-300 p-1 rounded mt-1">
                         หมายเหตุ Revision ({activeRev.revisionCode || 'Rev'}): {activeRev.revisionReason}
                       </div>
                     )}
-                    <div className="font-bold mt-1.5">เงื่อนไขในการชำระเงิน</div>
-                    <div className="text-black whitespace-pre-line pl-2">
+                    <div className="font-semibold mt-1.5">เงื่อนไขในการชำระเงิน</div>
+                    <div className="text-black whitespace-pre-line font-semibold leading-relaxed">
                       {activeRev?.paymentTerms || '- เบิกหลังส่งมอบงาน เครดิต 30 วัน'}
                     </div>
                   </div>
                 </td>
 
-                {/* Right side: Row 1 - ค่าใช้จ่ายทั้งหมด */}
-                <td colSpan={4} className="border-r border-b border-black p-1 pl-2 text-left font-semibold text-[10px]">
+                {/* Row 1: ค่าใช้จ่ายทั้งหมด */}
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
                   ค่าใช้จ่ายทั้งหมด
                 </td>
-                <td className="border-r border-b border-black p-1 text-right font-mono font-semibold text-[10px]">
-                  {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10px]">
+                  {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
 
-              {/* Right side: Row 2 - ค่าดำเนินการและผลกำไร (เฉพาะ Admin และ Accounting) */}
+              {/* Row 2: ค่าดำเนินการและผลกำไร (Admin & Accounting) */}
               {showProfit && (
               <tr>
-                <td colSpan={4} className="border-r border-b border-black p-1 pl-2 text-left font-semibold text-[10px]">
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
                   ค่าดำเนินการและผลกำไร
                 </td>
-                <td className="border-r border-b border-black p-1 text-right font-mono font-semibold text-[10px]">
-                  {overheadAmount.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10px]">
+                  {overheadAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
               )}
 
-              {/* Right side: Row 3 - ราคารวมทั้งหมด */}
+              {/* Row 3: ราคารวมทั้งหมด */}
               <tr>
-                <td colSpan={4} className="border-r border-b border-black p-1 pl-2 text-left font-semibold text-[10px]">
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
                   ราคารวมทั้งหมด
                 </td>
-                <td className="border-r border-b border-black p-1 text-right font-mono font-semibold text-[10px]">
-                  {totalBeforeVat.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10px]">
+                  {totalBeforeVat.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
 
-              {/* Right side: Row 4 - ภาษีมูลค่าเพิ่ม 7% */}
+              {/* Row 4: ภาษีมูลค่าเพิ่ม 7% */}
               <tr>
-                <td colSpan={4} className="border-r border-b border-black p-1 pl-2 text-left font-semibold text-[10px]">
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
                   ภาษีมูลค่าเพิ่ม {vatRate}%
                 </td>
-                <td className="border-r border-b border-black p-1 text-right font-mono font-semibold text-[10px]">
-                  {vatAmount.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10px]">
+                  {vatAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
 
-              {/* Right side: Row 5 - รวมยอดเงินทั้งหมด */}
+              {/* Row 5: รวมยอดเงินทั้งหมด */}
               <tr>
-                <td colSpan={4} className="border-r border-b border-black p-1 pl-2 text-left font-bold text-[10px]">
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
                   รวมยอดเงินทั้งหมด
                 </td>
-                <td className="border-r border-b border-black p-1 text-right font-mono font-bold text-[11px] underline">
-                  {grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10.5px]">
+                  {grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
             </tbody>
           </table>
 
-          {/* Signature Box (Strictly 3 Columns matching authentic quotation - directly attached to table bottom with 0px gap) */}
-          <div className="border-x border-b border-black grid grid-cols-3 text-center text-[10px] bg-white">
-            {/* Col 1: ผู้ตกลงรับราคา */}
-            <div className="p-3 border-r border-black flex flex-col justify-between h-32">
-              <div className="font-bold text-black">ผู้ตกลงรับราคา</div>
-              <div className="my-auto flex flex-col items-center justify-center">
+          {/* Signature Box (2 Columns matching Permpoon Quotation) */}
+          <div className="border-x border-b border-black grid grid-cols-2 text-center text-[10.5px] bg-white">
+            {/* Left Col: ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น */}
+            <div className="px-4 py-2.5 border-r border-black flex flex-col justify-between min-h-[34mm]">
+              <div className="font-semibold text-black">ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น</div>
+              <div className="my-auto pt-3 flex flex-col items-center justify-center">
                 {activeRev?.clientSignatureUrl ? (
                   <img
                     src={activeRev.clientSignatureUrl}
                     alt="Client Signature"
-                    className="h-10 object-contain mb-1"
+                    className="h-9 object-contain mb-1"
                   />
                 ) : activeRev?.clientSignerName ? (
                   <div className="font-semibold text-black text-[11px] mb-1">
                     {activeRev.clientSignerName}
                   </div>
                 ) : null}
-                <div className="w-full border-b border-dashed border-black max-w-[170px] mt-1"></div>
+                <div className="w-48 border-b border-dashed border-black mt-2"></div>
+                <div className="font-bold text-black mt-1">ผู้อนุมัติการสั่งซื้อ</div>
               </div>
-              <div className="mt-auto flex items-end justify-center gap-1.5 w-full max-w-[170px] mx-auto text-[10px]">
-                <span className="shrink-0 text-black pb-0.5">วันที่</span>
-                <div className="flex-1 border-b border-dashed border-black relative flex items-center justify-center h-4">
-                  {activeRev?.clientSignedDate ? (
-                    <span className="font-mono text-[10px] text-black absolute bottom-0.5 text-center">
-                      {new Date(activeRev.clientSignedDate).toLocaleDateString('th-TH')}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-
-            {/* Col 2: ผู้จัดทำและเสนอราคา */}
-            <div className="p-3 border-r border-black flex flex-col justify-between h-32">
-              <div className="font-bold text-black">ผู้จัดทำและเสนอราคา</div>
-              <div className="my-auto flex flex-col items-center justify-center">
-                {activeRev?.preparedSignatureUrl ? (
-                  <img
-                    src={activeRev.preparedSignatureUrl}
-                    alt="Prepared Signature"
-                    className="h-10 object-contain mb-1"
-                  />
-                ) : (
-                  <div className="font-semibold text-black text-[11px] mb-1">
-                    {activeRev?.preparedBy || 'วรัญญา คำดำ'}
-                  </div>
-                )}
-                <div className="w-full border-b border-dashed border-black max-w-[170px]"></div>
-              </div>
-              <div className="mt-auto flex items-end justify-center gap-1.5 w-full max-w-[170px] mx-auto text-[10px]">
-                <span className="shrink-0 text-black pb-0.5">วันที่</span>
-                <div className="flex-1 border-b border-dashed border-black relative flex items-center justify-center h-4">
-                  {activeRev?.preparedDate || formattedDocDate ? (
-                    <span className="font-mono text-[10px] text-black absolute bottom-0.5 text-center">
-                      {activeRev?.preparedDate
-                        ? new Date(activeRev.preparedDate).toLocaleDateString('th-TH')
-                        : formattedDocDate}
-                    </span>
-                  ) : null}
-                </div>
+              <div className="mt-1 flex items-end justify-start pl-6 gap-1.5 text-[10px]">
+                <span className="font-semibold text-black">วันที่</span>
+                <span className="inline-block min-w-[90px] border-b border-dotted border-black text-center font-mono text-[10px]">
+                  {activeRev?.clientSignedDate
+                    ? new Date(activeRev.clientSignedDate).toLocaleDateString('th-TH')
+                    : ''}
+                </span>
               </div>
             </div>
 
-            {/* Col 3: บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด */}
-            <div className="p-3 flex flex-col justify-between h-32 relative">
-              <div className="font-bold text-black">{company.companyNameTh}</div>
+            {/* Right Col: ผู้มีอำนาจลงนาม (AUTHORIZED SIGNATURE) */}
+            <div className="px-4 py-2.5 flex flex-col justify-between min-h-[34mm]">
               <div className="my-auto flex flex-col items-center justify-center">
-                {(activeRev?.approvedSignatureUrl || company.signatureUrl) ? (
+                {activeRev?.approvedSignatureUrl || company.signatureUrl ? (
                   <img
                     src={activeRev?.approvedSignatureUrl || company.signatureUrl}
                     alt="Signature"
-                    className="h-10 object-contain mb-0.5"
+                    className="h-11 object-contain mb-1"
                     onError={(e) => {
                       (e.target as HTMLElement).style.display = 'none';
                     }}
                   />
                 ) : (
-                  <div className="h-10"></div>
+                  <div className="h-11"></div>
                 )}
-                <div className="w-full border-b border-dashed border-black max-w-[170px] mt-0.5"></div>
-                <div className="text-[9.5px] font-bold text-black mt-1">
-                  {activeRev?.approvedBy || company.approverName || 'ผู้มีอำนาจลงนาม / AUTHORIZED SIGNATURE'}
+                <div className="font-semibold text-black text-[10.5px]">
+                  {formatParenApprover(activeRev?.approvedBy || company.approverName)}
                 </div>
-              </div>
-              <div className="mt-auto flex items-end justify-center gap-1.5 w-full max-w-[170px] mx-auto text-[10px]">
-                <span className="shrink-0 text-black pb-0.5">วันที่</span>
-                <div className="flex-1 border-b border-dashed border-black relative flex items-center justify-center h-4">
-                  {activeRev?.approvedDate || formattedDocDate ? (
-                    <span className="font-mono text-[10px] text-black absolute bottom-0.5 text-center">
-                      {activeRev?.approvedDate
-                        ? new Date(activeRev.approvedDate).toLocaleDateString('th-TH')
-                        : formattedDocDate}
-                    </span>
-                  ) : null}
+                <div className="font-bold text-black text-[10.5px] mt-0.5">ผู้มีอำนาจลงนาม</div>
+                <div className="font-bold text-black text-[10px] tracking-wide mt-0.5">
+                  (AUTHORIZED SIGNATURE)
                 </div>
               </div>
             </div>
@@ -951,148 +949,35 @@ function DocumentPrintContent() {
       </div>
       )}
 
-      {/* Photo Pages: Rendered sequentially without table frames; 2 photos per page, breaks to next page if more */}
+      {/* Photo Pages: Rendered 2 photos side-by-side per page matching PP260013 Page 2 */}
       {(!hasAttachment || printView === 'form') &&
         photoPages.map((pagePhotos, pageIdx) => (
           <div
             key={`photo-page-${pageIdx}`}
             className="print-sheet print-break-page max-w-[210mm] mx-auto bg-white p-[12mm] shadow-2xl print:shadow-none print:p-[10mm] print:max-w-none print:w-full min-h-[297mm] flex flex-col justify-start leading-normal text-black box-border mt-6 print:mt-0"
           >
-            {/* Header & Logo (Identical to Page 1) */}
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-3.5">
-                <div className="relative w-36 h-20 shrink-0">
-                  <img
-                    src="/logo.png"
-                    alt="Permpoon Logo"
-                    className="w-full h-full object-contain object-left"
-                  />
-                </div>
+            <QuotationHeaderBlock
+              company={company}
+              document={document}
+              activeRev={activeRev}
+              formattedDocDate={formattedDocDate}
+            />
 
-                <div className="space-y-0.5">
-                  <h1 className="text-base font-bold text-blue-900 leading-tight">
-                    {company.companyNameTh}
-                  </h1>
-                  <h2 className="text-sm font-bold text-blue-900 tracking-wide">
-                    {company.companyNameEn}
-                  </h2>
-                  <p className="text-[10px] text-black whitespace-nowrap">
-                    {company.address}
-                  </p>
-                  <p className="text-[10px] text-black whitespace-nowrap">
-                    เบอร์โทร (Tel). {company.phone?.includes(',') ? company.phone.split(',')[0].trim() : company.phone} , E-mail {company.email}
-                  </p>
-                </div>
-              </div>
-
-              {/* Top Right Rounded Box */}
-              <div className="border border-black rounded-xl px-7 py-2.5 text-center shrink-0">
-                <div className="text-sm font-bold tracking-wide">Quotation</div>
-                <div className="text-sm font-bold">ใบเสนอราคา</div>
-              </div>
-            </div>
-
-            {/* Info Block (Identical to Page 1) */}
-            <div className="border border-black grid grid-cols-12 text-[10.5px] mb-3">
-              <div className="col-span-7 p-2 space-y-0.5 border-r border-black">
-                <div className="flex">
-                  <span className="font-bold w-16 shrink-0">ลูกค้า :</span>
-                  <span className="font-semibold text-black">
-                    {document.customerName || document.customer?.name || '-'}
-                  </span>
-                </div>
-                <div className="flex items-start">
-                  <span className="font-bold w-16 shrink-0">ที่อยู่ :</span>
-                  <span className="text-black">
-                    {document.customerAddress || document.customer?.address || '-'}
-                  </span>
-                </div>
-                <div className="flex items-start">
-                  <span className="font-bold w-16 shrink-0">ชื่องาน</span>
-                  <span className="font-semibold text-black">{document.title}</span>
-                </div>
-                <div className="flex items-start">
-                  <span className="font-bold w-16 shrink-0">สถานที่</span>
-                  <span className="text-black">
-                    {document.workingLocation || document.location?.name || '-'}
-                  </span>
-                </div>
-                <div className="flex">
-                  <span className="font-bold w-16 shrink-0">เรียน</span>
-                  <span className="font-semibold text-black">
-                    {activeRev?.attnName || document.attnName || 'ผู้จัดการฝ่ายวิศวกรรม'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="col-span-5 p-2 space-y-0.5">
-                <div className="flex justify-between">
-                  <span className="font-bold">QUOTATION NO :</span>
-                  <span className="font-bold font-mono text-black">{document.documentNumber}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-bold">วันที่ / DATE :</span>
-                  <span className="text-black">{formattedDocDate}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-bold">CONTACT :</span>
-                  <span className="text-black">
-                    {activeRev?.contactPerson || document.contactPerson || '-'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-bold">โทรศัพท์ :</span>
-                  <span className="text-black">
-                    {activeRev?.contactPhone || document.contactPhone || '-'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-bold">หน้า :</span>
-                  <span className="text-black">{`${pageIdx + 2} / ${totalPages}`}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Green Table Header (matching the standard sample) */}
-            <table className="w-full border-collapse border border-black text-[10px] mb-3">
-              <thead>
-                {/* Row 1 of Table Header */}
-                <tr
-                  className="bg-[#a9d18e] text-black font-bold text-center border-b border-black"
-                  style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                >
-                  <th rowSpan={2} className="border border-black p-1 w-8 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Items</th>
-                  <th rowSpan={2} className="border border-black p-1 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Description</th>
-                  <th rowSpan={2} className="border border-black p-1 w-10 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Unit</th>
-                  <th rowSpan={2} className="border border-black p-1 w-12 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Quantity</th>
-                  <th colSpan={2} className="border border-black p-1 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Material Charge</th>
-                  <th colSpan={2} className="border border-black p-1 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Labour Charge</th>
-                  <th rowSpan={2} className="border border-black p-1 w-16 text-center bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Total</th>
-                </tr>
-                {/* Row 2 of Table Header */}
-                <tr
-                  className="bg-[#a9d18e] text-black font-bold text-center border-b border-black text-[9.5px]"
-                  style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-                >
-                  <th className="border border-black p-1 w-14 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Qty / Price</th>
-                  <th className="border border-black p-1 w-14 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Amount</th>
-                  <th className="border border-black p-1 w-14 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Qty/ Price</th>
-                  <th className="border border-black p-1 w-14 bg-[#a9d18e]" style={{ backgroundColor: '#a9d18e', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>Amount</th>
-                </tr>
-              </thead>
+            <table className="w-full border-collapse border border-black text-[10px] mb-1">
+              <QuotationTableHeader />
             </table>
 
-            {/* Photos Area: Photos aligned straight down vertically in a single column with uniform size */}
-            <div className="flex-1 flex flex-col items-center justify-start py-3 gap-5">
+            <div className="text-center font-bold text-[12px] text-black mb-4">
+              รูปภาพตัวอย่างประกอบหน้างานเบื้องต้น
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 flex-1 items-start">
               {pagePhotos.map((photoUrl, pIdx) => (
-                <div
-                  key={pIdx}
-                  className="w-full flex items-center justify-center"
-                >
+                <div key={pIdx} className="w-full flex items-center justify-center">
                   <img
                     src={photoUrl}
                     alt={`ภาพถ่ายประกอบที่ ${pageIdx * 2 + pIdx + 1}`}
-                    className="max-h-[96mm] max-w-full object-contain"
+                    className="w-full max-h-[125mm] object-contain"
                   />
                 </div>
               ))}
