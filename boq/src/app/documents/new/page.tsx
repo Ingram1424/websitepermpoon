@@ -1503,11 +1503,11 @@ function NewDocumentForm() {
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 เงื่อนไขการชำระเงิน
               </label>
-              <input
-                type="text"
+              <textarea
+                rows={3}
                 value={paymentTerms}
                 onChange={(e) => setPaymentTerms(e.target.value)}
-                placeholder="เช่น งวดที่ 1 มัดจำ 30%, งวดที่ 2..."
+                placeholder="เช่น งวดที่ 1 มัดจำ 30%&#10;งวดที่ 2 เบิก 40%..."
                 className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white"
               />
             </div>

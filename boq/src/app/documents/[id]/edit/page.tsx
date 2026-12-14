@@ -1569,8 +1569,8 @@ export default function EditDocumentPage() {
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 เงื่อนไขการชำระเงิน
               </label>
-              <input
-                type="text"
+              <textarea
+                rows={3}
                 value={paymentTerms}
                 onChange={(e) => setPaymentTerms(e.target.value)}
                 className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white"

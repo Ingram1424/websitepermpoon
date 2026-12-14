@@ -4,7 +4,6 @@
 
 :root {
   --font-main: var(--font-prompt), 'Prompt', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-doc: var(--font-sarabun), 'Sarabun', 'TH Sarabun PSK', 'Angsana New', sans-serif;
 }
 
 html,
@@ -47,13 +46,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Keep A4 quotation preview & print in Thai document font (Sarabun) matching PDF samples */
+/* Keep A4 document preview calibrated with looped Thai document font matching PDF sample */
 .print-sheet {
-  font-family: var(--font-doc);
+  font-family: var(--font-sarabun), 'Cordia New', 'Angsana New', var(--font-main);
 }
 
 .print-sheet .font-mono {
-  font-family: var(--font-doc);
+  font-family: var(--font-sarabun), 'Cordia New', 'Angsana New', var(--font-main);
   font-variant-numeric: tabular-nums;
 }
 
@@ -105,7 +104,7 @@ input::-ms-clear {
   html, body {
     background-color: #ffffff !important;
     color: #000000 !important;
-    font-family: var(--font-doc) !important;
+    font-family: var(--font-main) !important;
     font-size: 13px !important;
     overflow: visible !important;
     height: auto !important;
@@ -113,6 +112,13 @@ input::-ms-clear {
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
+  }
+
+  main {
+    height: auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
+    display: block !important;
   }
 
   html {
@@ -127,15 +133,14 @@ input::-ms-clear {
     display: block !important;
   }
 
-  .print-sheet,
-  .print-sheet .font-mono {
-    font-family: var(--font-doc) !important;
+  .print-sheet {
     box-shadow: none !important;
     margin: 0 auto !important;
-    padding: 10mm 12mm !important;
+    padding: 8mm 9mm !important;
     width: 210mm !important;
     max-width: 100% !important;
-    min-height: 297mm !important;
+    min-height: 296mm !important;
+    font-family: var(--font-sarabun), 'Cordia New', 'Angsana New', var(--font-main) !important;
     box-sizing: border-box !important;
   }
 
