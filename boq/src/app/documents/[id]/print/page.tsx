@@ -53,8 +53,8 @@ function QuotationHeaderBlock({
             printColorAdjust: 'exact',
           }}
         >
-          <div className="text-[22px] font-bold tracking-wider leading-tight">QUOTATION</div>
-          <div className="text-[15px] font-semibold mt-0.5 leading-snug">ใบเสนอราคา</div>
+          <div className="text-[25px] font-bold tracking-wider leading-tight">QUOTATION</div>
+          <div className="text-[17px] font-semibold mt-0.5 leading-snug">ใบเสนอราคา</div>
         </div>
 
         <div className="relative w-24 h-20 shrink-0 flex items-center justify-center">
@@ -69,16 +69,16 @@ function QuotationHeaderBlock({
         </div>
 
         <div className="flex-1 min-w-0 text-left space-y-0.5 text-black">
-          <h1 className="text-[15px] font-bold leading-snug">{company.companyNameTh}</h1>
-          <p className="text-[10.5px] font-semibold leading-snug">{company.address}</p>
-          <p className="text-[10.5px] font-semibold leading-snug">
+          <h1 className="text-[18px] font-bold leading-snug">{company.companyNameTh}</h1>
+          <p className="text-[12.5px] font-semibold leading-snug">{company.address}</p>
+          <p className="text-[12.5px] font-semibold leading-snug">
             E-mail {company.email || 'Phoemphoon.pp@gmail.com'}
           </p>
         </div>
       </div>
 
       {/* Customer (Borderless Left) & Document Meta (Bordered Right) */}
-      <div className="grid grid-cols-12 gap-4 text-[10.5px] mb-2.5">
+      <div className="grid grid-cols-12 gap-4 text-[12.5px] mb-2.5">
         <div className="col-span-7 py-1 space-y-1">
           <div className="flex items-start gap-2">
             <span className="font-bold w-14 shrink-0">เรียน</span>
@@ -613,7 +613,7 @@ function DocumentPrintContent() {
           />
 
           {/* Table of BOQ Items */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-0">
+          <table className="w-full border-collapse border border-black text-[12px] mb-0">
             <QuotationTableHeader />
             <tbody>
               {(activeRev?.categories || []).map((cat: any, cIdx: number) => {
@@ -651,7 +651,7 @@ function DocumentPrintContent() {
                           {formatDescriptionTitle(cat.name || it.description)}
                         </div>
                         {it.specification && (
-                          <div className="text-black whitespace-pre-line pl-1.5 text-[9.5px] leading-snug">
+                          <div className="text-black whitespace-pre-line pl-1.5 text-[11.5px] leading-snug">
                             {it.specification}
                           </div>
                         )}
@@ -660,7 +660,7 @@ function DocumentPrintContent() {
                         {it.unit || 'JOB'}
                       </td>
                       <td className="border-r border-black px-1 py-1 text-center font-mono font-semibold">
-                        {q || 1}
+                        {(q || 1).toLocaleString('th-TH')}
                       </td>
                       <td className="border-r border-black px-1 py-1 text-right font-mono font-semibold">
                         {mPrice > 0 ? mPrice.toLocaleString('th-TH') : '-'}
@@ -734,7 +734,7 @@ function DocumentPrintContent() {
                               {formattedSubDesc}
                             </div>
                             {it.specification && (
-                              <div className="text-black whitespace-pre-line pl-2 text-[9.5px] leading-snug">
+                              <div className="text-black whitespace-pre-line pl-2 text-[11.5px] leading-snug">
                                 {it.specification}
                               </div>
                             )}
@@ -743,7 +743,7 @@ function DocumentPrintContent() {
                             {it.unit || 'JOB'}
                           </td>
                           <td className="border-r border-black px-1 py-0.5 text-center font-mono font-semibold">
-                            {q || 1}
+                            {(q || 1).toLocaleString('th-TH')}
                           </td>
                           <td className="border-r border-black px-1 py-0.5 text-right font-mono font-semibold">
                             {mPrice > 0 ? mPrice.toLocaleString('th-TH') : '-'}
@@ -781,7 +781,7 @@ function DocumentPrintContent() {
               </tr>
 
               {/* Summary Row for Material and Labour */}
-              <tr className="border border-black font-bold text-[10px] bg-white">
+              <tr className="border border-black font-bold text-[12px] bg-white">
                 <td colSpan={4} className="border border-black p-1.5 text-center font-bold">
                   สรุปหมวดค่าแรงงานและอุปกรณ์
                 </td>
@@ -801,12 +801,12 @@ function DocumentPrintContent() {
               {/* Remarks & Financial Totals Rows */}
               <tr>
                 <td colSpan={4} rowSpan={showProfit ? 5 : 4} className="border-x border-b border-black p-2.5 align-top">
-                  <div className="space-y-1 text-[10px]">
+                  <div className="space-y-1 text-[12px]">
                     <div className="font-semibold">
                       หมายเหตุ : {activeRev?.notes || 'ระยะเวลาในการดำเนินงาน 30 วัน'}
                     </div>
                     {activeRev?.revisionReason && activeRev.revisionReason !== 'Initial Document' && (
-                      <div className="text-[9.5px] text-slate-800 font-semibold bg-slate-100 border border-slate-300 p-1 rounded mt-1">
+                      <div className="text-[11px] text-slate-800 font-semibold bg-slate-100 border border-slate-300 p-1 rounded mt-1">
                         หมายเหตุ Revision ({activeRev.revisionCode || 'Rev'}): {activeRev.revisionReason}
                       </div>
                     )}
@@ -818,10 +818,10 @@ function DocumentPrintContent() {
                 </td>
 
                 {/* Row 1: ค่าใช้จ่ายทั้งหมด */}
-                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[12px]">
                   ค่าใช้จ่ายทั้งหมด
                 </td>
-                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10px]">
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[12px]">
                   {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
@@ -829,10 +829,10 @@ function DocumentPrintContent() {
               {/* Row 2: ค่าดำเนินการและผลกำไร (Admin & Accounting) */}
               {showProfit && (
               <tr>
-                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[12px]">
                   ค่าดำเนินการและผลกำไร
                 </td>
-                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10px]">
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[12px]">
                   {overheadAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
@@ -840,30 +840,30 @@ function DocumentPrintContent() {
 
               {/* Row 3: ราคารวมทั้งหมด */}
               <tr>
-                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[12px]">
                   ราคารวมทั้งหมด
                 </td>
-                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10px]">
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[12px]">
                   {totalBeforeVat.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
 
               {/* Row 4: ภาษีมูลค่าเพิ่ม 7% */}
               <tr>
-                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[12px]">
                   ภาษีมูลค่าเพิ่ม {vatRate}%
                 </td>
-                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10px]">
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[12px]">
                   {vatAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
 
               {/* Row 5: รวมยอดเงินทั้งหมด */}
               <tr>
-                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[10px]">
+                <td colSpan={4} className="border-r border-b border-black p-1 px-2 text-right font-bold text-[12px]">
                   รวมยอดเงินทั้งหมด
                 </td>
-                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[10.5px]">
+                <td className="border-r border-b border-black p-1 px-1.5 text-right font-mono font-bold text-[12.5px]">
                   {grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
@@ -871,7 +871,7 @@ function DocumentPrintContent() {
           </table>
 
           {/* Signature Box (2 Columns matching Permpoon Quotation) */}
-          <div className="border-x border-b border-black grid grid-cols-2 text-center text-[10.5px] bg-white">
+          <div className="border-x border-b border-black grid grid-cols-2 text-center text-[12.5px] bg-white">
             {/* Left Col: ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น */}
             <div className="px-4 py-2.5 border-r border-black flex flex-col justify-between min-h-[34mm]">
               <div className="font-semibold text-black">ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น</div>
@@ -883,16 +883,16 @@ function DocumentPrintContent() {
                     className="h-9 object-contain mb-1"
                   />
                 ) : activeRev?.clientSignerName ? (
-                  <div className="font-semibold text-black text-[11px] mb-1">
+                  <div className="font-semibold text-black text-[12.5px] mb-1">
                     {activeRev.clientSignerName}
                   </div>
                 ) : null}
                 <div className="w-48 border-b border-dashed border-black mt-2"></div>
                 <div className="font-bold text-black mt-1">ผู้อนุมัติการสั่งซื้อ</div>
               </div>
-              <div className="mt-1 flex items-end justify-start pl-6 gap-1.5 text-[10px]">
+              <div className="mt-1 flex items-end justify-start pl-6 gap-1.5 text-[12px]">
                 <span className="font-semibold text-black">วันที่</span>
-                <span className="inline-block min-w-[90px] border-b border-dotted border-black text-center font-mono text-[10px]">
+                <span className="inline-block min-w-[90px] border-b border-dotted border-black text-center font-mono text-[12px]">
                   {activeRev?.clientSignedDate
                     ? new Date(activeRev.clientSignedDate).toLocaleDateString('th-TH')
                     : ''}
@@ -915,11 +915,11 @@ function DocumentPrintContent() {
                 ) : (
                   <div className="h-11"></div>
                 )}
-                <div className="font-semibold text-black text-[10.5px]">
+                <div className="font-semibold text-black text-[12.5px]">
                   {formatParenApprover(activeRev?.approvedBy || company.approverName)}
                 </div>
-                <div className="font-bold text-black text-[10.5px] mt-0.5">ผู้มีอำนาจลงนาม</div>
-                <div className="font-bold text-black text-[10px] tracking-wide mt-0.5">
+                <div className="font-bold text-black text-[12.5px] mt-0.5">ผู้มีอำนาจลงนาม</div>
+                <div className="font-bold text-black text-[11.5px] tracking-wide mt-0.5">
                   (AUTHORIZED SIGNATURE)
                 </div>
               </div>
@@ -963,11 +963,11 @@ function DocumentPrintContent() {
               formattedDocDate={formattedDocDate}
             />
 
-            <table className="w-full border-collapse border border-black text-[10px] mb-1">
+            <table className="w-full border-collapse border border-black text-[12px] mb-1">
               <QuotationTableHeader />
             </table>
 
-            <div className="text-center font-bold text-[12px] text-black mb-4">
+            <div className="text-center font-bold text-[14px] text-black mb-4">
               รูปภาพตัวอย่างประกอบหน้างานเบื้องต้น
             </div>
 

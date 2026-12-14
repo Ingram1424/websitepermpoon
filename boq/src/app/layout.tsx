@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Prompt } from 'next/font/google';
+import { Prompt, Sarabun } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { Sidebar } from '@/components/Sidebar';
@@ -10,6 +10,13 @@ const prompt = Prompt({
   weight: ['300', '400', '500', '600', '700'],
   display: 'swap',
   variable: '--font-prompt',
+});
+
+const sarabun = Sarabun({
+  subsets: ['thai', 'latin'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+  variable: '--font-sarabun',
 });
 
 export const metadata: Metadata = {
@@ -42,7 +49,7 @@ export default async function RootLayout({
       }
     : null;
   return (
-    <html lang="th" className={prompt.variable}>
+    <html lang="th" className={`${prompt.variable} ${sarabun.variable}`}>
       <body className={`${prompt.className} font-sans min-h-screen bg-slate-50 antialiased flex flex-col md:flex-row text-slate-800 md:h-screen md:overflow-hidden`}>
         <AuthProvider initialUser={initialUser}>
           <Sidebar />
