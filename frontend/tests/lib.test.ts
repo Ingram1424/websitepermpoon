@@ -78,3 +78,10 @@ test("proxy crossSite: allows same-origin and devtunnel forwarded requests, reje
   assert.equal(crossSite(req({ origin: "https://evil.example", host: "127.0.0.1:30433" })), true);
   assert.equal(crossSite(req({ origin: "https://cjtsh0k9-30433.asse.devtunnels.ms", host: "127.0.0.1:30433", "sec-fetch-site": "cross-site" })), true);
 });
+
+test("LINE QR asset exists and lineHref returns the official QR add-friend URL", async () => {
+  const { LINE_QR_URL, lineHref } = await import("../lib/contact");
+  assert.ok(existsSync(publicFile("line-qr.png")), "public/line-qr.png missing");
+  assert.equal(lineHref("@permpoon"), LINE_QR_URL);
+  assert.equal(LINE_QR_URL, "https://line.me/ti/p/LfMx5xVkK3");
+});

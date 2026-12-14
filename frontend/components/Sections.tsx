@@ -220,12 +220,18 @@ export function ContactInfo({ site }: { site: Site }) {
     <ul className="space-y-4">
       {items.map(([k, v], i) => k === "LINE Official" ? (
         <Reveal as="li" key={k} delay={i * 70} className="sheet relative overflow-hidden border-l-4 !border-l-[#06C755] p-5">
-          <div className="flex items-center gap-4">
-            <img src="/illustrations/line.svg" alt="LINE" width={56} height={56} className="h-14 w-14 shrink-0 shadow-[0_10px_22px_-10px_rgba(6,199,85,.8)]" />
-            <div className="min-w-0 flex-1"><p className="eyebrow">{k}</p><p className="mt-1.5 break-words font-semibold">{v}</p></div>
-            <a href={`https://line.me/R/ti/p/${encodeURIComponent(site.lineId)}`} target="_blank" rel="noopener noreferrer" className="hidden shrink-0 bg-[#06C755] px-4 py-2 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:brightness-95 sm:inline-block">เพิ่มเพื่อน</a>
+          <div className="flex flex-wrap items-center gap-4">
+            <a href={lineHref(site.lineId)} target="_blank" rel="noopener noreferrer" aria-label="เปิดลิงก์เพิ่มเพื่อน LINE" className="shrink-0 rounded-lg border border-line bg-white p-1.5 shadow-sm transition hover:scale-[1.02]">
+              <img src="/line-qr.png" alt="QR Code LINE เพิ่มพูน คอนทรัคชั่น" width={383} height={383} className="h-24 w-24 object-contain sm:h-28 sm:w-28" />
+            </a>
+            <div className="min-w-0 flex-1">
+              <p className="eyebrow">{k}</p>
+              <p className="mt-1.5 break-words font-semibold">{v}</p>
+              <p className="mt-1 text-xs text-muted">สแกน QR Code หรือกดปุ่มเพิ่มเพื่อน</p>
+            </div>
+            <a href={lineHref(site.lineId)} target="_blank" rel="noopener noreferrer" className="hidden shrink-0 bg-[#06C755] px-4 py-2 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:brightness-95 sm:inline-block">เพิ่มเพื่อน</a>
           </div>
-          <a href={`https://line.me/R/ti/p/${encodeURIComponent(site.lineId)}`} target="_blank" rel="noopener noreferrer" className="mt-4 block bg-[#06C755] px-4 py-2.5 text-center text-sm font-bold text-white sm:hidden">เพิ่มเพื่อน</a>
+          <a href={lineHref(site.lineId)} target="_blank" rel="noopener noreferrer" className="mt-4 block bg-[#06C755] px-4 py-2.5 text-center text-sm font-bold text-white sm:hidden">เพิ่มเพื่อน</a>
         </Reveal>
       ) : <Reveal as="li" key={k} delay={i * 70} className="sheet p-5"><p className="eyebrow">{k}</p><p className="mt-1.5 font-semibold">{v}</p></Reveal>)}
     </ul>

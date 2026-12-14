@@ -1,7 +1,9 @@
 import type { Site } from "./content";
 
 export const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, "")}`;
-export const lineHref = (lineId: string) => `https://line.me/R/ti/p/${encodeURIComponent(lineId)}`;
+/** Official LINE add-friend URL matching the public QR code. */
+export const LINE_QR_URL = "https://line.me/ti/p/LfMx5xVkK3";
+export const lineHref = (_lineId?: string) => LINE_QR_URL;
 
 /** Lets any CTA fill the inquiry form (service + note) before scrolling to #contact. */
 export const PREFILL_EVENT = "pp:prefill-inquiry";

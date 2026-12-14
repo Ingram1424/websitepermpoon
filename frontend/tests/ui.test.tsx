@@ -239,3 +239,12 @@ test("admin login: eye toggle reveals and hides the password", async () => {
   await click(toggle);
   assert.equal(input.type, "password");
 });
+
+test("ContactInfo: renders the new LINE QR code image and QR add-friend links", async () => {
+  const { ContactInfo } = await import("../components/Sections");
+  const h = await mount(<ContactInfo site={defaultSite} />);
+  const qr = h.querySelector<HTMLImageElement>('img[src="/line-qr.png"]');
+  assert.ok(qr, "LINE QR image must be rendered");
+  const lineLinks = [...h.querySelectorAll<HTMLAnchorElement>('a[href="https://line.me/ti/p/LfMx5xVkK3"]')];
+  assert.ok(lineLinks.length >= 2, "QR link and add-friend buttons must point to the LINE QR URL");
+});
