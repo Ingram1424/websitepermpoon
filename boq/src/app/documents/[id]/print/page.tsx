@@ -461,8 +461,8 @@ function DocumentPrintContent() {
     }
   });
 
-  // Calculate dynamic spacer height so vertical lines run straight down to the bottom without horizontal lines
-  const spacerHeight = Math.max(15, Math.round(124 - effectiveItemLines * 7.5));
+  // Calculate dynamic spacer height so vertical lines run straight down to the bottom while fitting on 1 A4 page
+  const spacerHeight = Math.max(12, Math.round(98 - effectiveItemLines * 7.5));
 
   return (
     <div className="w-full flex-1 shrink-0 min-h-screen bg-slate-200 py-6 print:p-0 print:bg-white text-black font-sans text-[11px]">
@@ -805,7 +805,7 @@ function DocumentPrintContent() {
                     <div className="font-semibold">
                       หมายเหตุ : {activeRev?.notes || 'ระยะเวลาในการดำเนินงาน 30 วัน'}
                     </div>
-                    {activeRev?.revisionReason && activeRev.revisionReason !== 'Initial Document' && (
+                    {activeRev?.revisionReason && activeRev.revisionCode !== 'Rev.00' && activeRev.revisionReason !== 'Initial Document' && (
                       <div className="text-[11px] text-slate-800 font-semibold bg-slate-100 border border-slate-300 p-1 rounded mt-1">
                         หมายเหตุ Revision ({activeRev.revisionCode || 'Rev'}): {activeRev.revisionReason}
                       </div>
