@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -379,6 +380,7 @@ export async function POST(request: Request) {
         if (!r?.id || !r?.documentId) continue;
         const mappedDocId = docIdMap.get(String(r.documentId));
         if (!mappedDocId) continue;
+        const normAtt = normalizeAttachmentFields(r);
         await tx.documentRevision.upsert({
           where: { id: String(r.id) },
           update: {
@@ -415,9 +417,10 @@ export async function POST(request: Request) {
             contactPerson: optStr(r.contactPerson),
             contactPhone: optStr(r.contactPhone),
             sitePhotoUrl: optStr(r.sitePhotoUrl),
-            attachmentUrl: optStr(r.attachmentUrl),
-            attachmentName: optStr(r.attachmentName),
-            attachmentSize: typeof r.attachmentSize === 'number' ? r.attachmentSize : null,
+            attachmentUrl: normAtt.attachmentUrl,
+            attachmentName: normAtt.attachmentName,
+            attachmentSize: normAtt.attachmentSize,
+            attachmentsJson: normAtt.attachmentsJson,
             subtotal: toNum(r.subtotal, 0),
             discountAmount: toNum(r.discountAmount, 0),
             totalBeforeVat: toNum(r.totalBeforeVat, 0),
@@ -461,9 +464,10 @@ export async function POST(request: Request) {
             contactPerson: optStr(r.contactPerson),
             contactPhone: optStr(r.contactPhone),
             sitePhotoUrl: optStr(r.sitePhotoUrl),
-            attachmentUrl: optStr(r.attachmentUrl),
-            attachmentName: optStr(r.attachmentName),
-            attachmentSize: typeof r.attachmentSize === 'number' ? r.attachmentSize : null,
+            attachmentUrl: normAtt.attachmentUrl,
+            attachmentName: normAtt.attachmentName,
+            attachmentSize: normAtt.attachmentSize,
+            attachmentsJson: normAtt.attachmentsJson,
             subtotal: toNum(r.subtotal, 0),
             discountAmount: toNum(r.discountAmount, 0),
             totalBeforeVat: toNum(r.totalBeforeVat, 0),

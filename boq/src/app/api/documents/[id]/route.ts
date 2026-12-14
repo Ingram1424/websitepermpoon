@@ -8,6 +8,7 @@ import { parseOptionalDate } from '@/lib/dateUtils';
 import { canManageDocuments } from '@/lib/roles';
 import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
 import { canViewCosts, canViewProfit } from '@/lib/roles';
+import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
 
 export async function GET(
   request: Request,
@@ -321,6 +322,15 @@ export async function PUT(
 
       // Target revision to update (default to the latest revision or given revisionId)
       const targetRevId = targetRevision?.id;
+      const hasAttachmentPayload =
+        body.attachments !== undefined ||
+        body.attachmentsJson !== undefined ||
+        attachmentUrl !== undefined ||
+        attachmentName !== undefined ||
+        attachmentSize !== undefined;
+      const normalizedAtt = hasAttachmentPayload
+        ? normalizeAttachmentFields(body, targetRevision ?? undefined)
+        : null;
 
       if (targetRevId) {
         await tx.documentRevision.update({
@@ -344,9 +354,14 @@ export async function PUT(
             ...(contactPerson !== undefined ? { contactPerson } : {}),
             ...(contactPhone !== undefined ? { contactPhone } : {}),
             ...(sitePhotoUrl !== undefined ? { sitePhotoUrl } : {}),
-            ...(attachmentUrl !== undefined ? { attachmentUrl: attachmentUrl || null } : {}),
-            ...(attachmentName !== undefined ? { attachmentName: attachmentName || null } : {}),
-            ...(attachmentSize !== undefined ? { attachmentSize: attachmentSize ? Number(attachmentSize) : null } : {}),
+            ...(normalizedAtt
+              ? {
+                  attachmentUrl: normalizedAtt.attachmentUrl,
+                  attachmentName: normalizedAtt.attachmentName,
+                  attachmentSize: normalizedAtt.attachmentSize,
+                  attachmentsJson: normalizedAtt.attachmentsJson,
+                }
+              : {}),
             ...(notes !== undefined ? { notes } : {}),
             ...(paymentTerms !== undefined ? { paymentTerms } : {}),
             ...(executionDuration !== undefined ? { executionDuration } : {}),

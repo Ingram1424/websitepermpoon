@@ -6,6 +6,8 @@ import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { calculateDocumentTotals } from '@/lib/calculations';
 import { parseSitePhotos, serializeSitePhotos } from '@/lib/photoUtils';
+import { parseAttachments, AttachmentItem } from '@/lib/attachmentUtils';
+import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
 import {
   FileText,
   Plus,
@@ -159,10 +161,8 @@ export default function EditDocumentPage() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [overheadRate, setOverheadRate] = useState(10.0);
 
-  // File Attachment State (PDF, Excel, Scan, etc.)
-  const [attachmentUrl, setAttachmentUrl] = useState('');
-  const [attachmentName, setAttachmentName] = useState('');
-  const [attachmentSize, setAttachmentSize] = useState<number | null>(null);
+  // File Attachments State (up to 20 files, max 4 MB each)
+  const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [creationMode, setCreationMode] = useState<'attachment' | 'table'>('table');
   const [attachmentGrandTotal, setAttachmentGrandTotal] = useState<number | ''>('');
@@ -221,43 +221,23 @@ export default function EditDocumentPage() {
     setSitePhotos((prev) => prev.filter((_, idx) => idx !== idxToRemove));
   };
 
-  const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 4 * 1024 * 1024) {
-      alert(`ไฟล์ "${file.name}" มีขนาดเกิน 4 MB กรุณาเลือกไฟล์ที่มีขนาดไม่เกิน 4 MB`);
-      e.target.value = '';
-      return;
-    }
-
+  const handleUploadAttachments = async (fileList: FileList) => {
     setUploadingAttachment(true);
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
-      });
-      if (res.status === 413) {
-        alert('ไฟล์มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับ (ขนาดสูงสุดไม่เกิน 4 MB)');
-        return;
-      }
-      const data = await res.json();
-      if (res.ok && data.url) {
-        setAttachmentUrl(data.url);
-        setAttachmentName(data.name || file.name);
-        setAttachmentSize(data.size || file.size);
-        setCreationMode('attachment');
-      } else {
-        alert(data.error || 'อัปโหลดไฟล์ไม่สำเร็จ');
+      const { uploaded, errors } = await uploadAttachmentFiles(fileList, attachments.length);
+      if (errors.length > 0) alert(errors.join('\n'));
+      if (uploaded.length > 0) {
+        setAttachments((prev) => [...prev, ...uploaded]);
       }
     } catch {
       alert('เกิดข้อผิดพลาดในการอัปโหลดไฟล์');
     } finally {
       setUploadingAttachment(false);
-      e.target.value = '';
     }
+  };
+
+  const handleRemoveAttachment = (idxToRemove: number) => {
+    setAttachments((prev) => prev.filter((_, idx) => idx !== idxToRemove));
   };
 
   // Commercial terms
@@ -329,9 +309,8 @@ export default function EditDocumentPage() {
           if (rev.contactPerson) setContactPerson(rev.contactPerson);
           if (rev.contactPhone) setContactPhone(rev.contactPhone);
           if (rev.sitePhotoUrl) setSitePhotos(parseSitePhotos(rev.sitePhotoUrl));
-          if (rev.attachmentUrl) setAttachmentUrl(rev.attachmentUrl);
-          if (rev.attachmentName) setAttachmentName(rev.attachmentName);
-          if (rev.attachmentSize) setAttachmentSize(rev.attachmentSize);
+          const parsedAtts = parseAttachments(rev);
+          setAttachments(parsedAtts);
           if (rev.overheadRate !== undefined) setOverheadRate(rev.overheadRate);
 
           setDocumentDate(new Date(rev.documentDate).toISOString().slice(0, 10));
@@ -403,7 +382,7 @@ export default function EditDocumentPage() {
               (Number(it.amount) || 0) > 0
             )
           );
-          if (rev.attachmentUrl && !hasCustom) {
+          if (parsedAtts.length > 0 && !hasCustom) {
             setCreationMode('attachment');
             setAttachmentGrandTotal(rev.grandTotal || '');
           }
@@ -799,9 +778,10 @@ export default function EditDocumentPage() {
         discountType,
         discountValue,
         categories: creationMode === 'attachment' ? [] : categories,
-        attachmentUrl: attachmentUrl.trim() || null,
-        attachmentName: attachmentName.trim() || null,
-        attachmentSize: attachmentSize || null,
+        attachments,
+        attachmentUrl: attachments[0]?.url || null,
+        attachmentName: attachments[0]?.name || null,
+        attachmentSize: attachments[0]?.size ?? null,
         grandTotal: creationMode === 'attachment' ? (Number(attachmentGrandTotal) || 0) : undefined,
         sitePhotoUrl: serializeSitePhotos(sitePhotos),
       };
@@ -839,7 +819,7 @@ export default function EditDocumentPage() {
     title.trim() !== (document?.title || '').trim() ||
     revisionReason.trim() ||
     sitePhotos.length > 0 ||
-    attachmentUrl !== (document?.revisions?.[0]?.attachmentUrl || '')
+    JSON.stringify(attachments) !== JSON.stringify(parseAttachments(document?.revisions?.[0]))
   );
 
   useEffect(() => {
@@ -1187,122 +1167,14 @@ export default function EditDocumentPage() {
 
         {/* Method 1: Original Document Attachment (Attachment Mode Only) */}
         {creationMode === 'attachment' && (
-        <div className="bg-white p-5 rounded-xl border-2 border-blue-200/80 shadow-xs space-y-3 bg-gradient-to-r from-blue-50/50 via-white to-slate-50/40">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                <Paperclip className="w-4 h-4 text-white" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  แนบไฟล์เอกสารต้นฉบับ / สัญญาเดิม (PDF, Excel, ภาพสแกน)
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                    สำหรับลง BOQ เก่า
-                  </span>
-                </h3>
-                <p className="text-xs text-slate-500">
-                  แนบไฟล์สัญญาเดิม ใบเสนอราคาเก่า หรือสเปกอ้างอิง เพื่อเก็บเป็นหลักฐานคู่กับเอกสารนี้ (ขนาดไฟล์ไม่เกิน 4 MB)
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
-                <Upload className="w-3.5 h-3.5" />
-                <span>
-                  {uploadingAttachment
-                    ? 'กำลังอัปโหลด...'
-                    : attachmentUrl
-                    ? 'เปลี่ยนไฟล์แนบ'
-                    : '+ แนบไฟล์ต้นฉบับ (PDF / Excel / Word / ภาพ ขนาดไม่เกิน 4 MB)'}
-                </span>
-                <input
-                  type="file"
-                  accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,.png,.jpg,.jpeg,.webp"
-                  disabled={uploadingAttachment}
-                  onChange={handleAttachmentUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          </div>
-
-          {attachmentUrl ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-blue-50 rounded-xl border border-blue-200">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <FileText className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 truncate">
-                    {attachmentName || 'ไฟล์เอกสารต้นฉบับแนบ'}
-                  </div>
-                  <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
-                    {attachmentSize ? (
-                      <span>
-                        {(attachmentSize / 1024 > 1024
-                          ? (attachmentSize / (1024 * 1024)).toFixed(2) + ' MB'
-                          : (attachmentSize / 1024).toFixed(1) + ' KB')}
-                      </span>
-                    ) : null}
-                    <span>• อัปโหลดเรียบร้อยแล้ว</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href={attachmentUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-blue-700 border border-blue-200 text-xs font-semibold shadow-2xs transition"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  เปิดดูไฟล์
-                </a>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAttachmentUrl('');
-                    setAttachmentName('');
-                    setAttachmentSize(null);
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-semibold transition"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  ลบไฟล์
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="border border-dashed border-blue-300 rounded-xl p-4 bg-white/80 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                  <Paperclip className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs font-semibold text-slate-800">
-                    ยังไม่ได้แนบไฟล์ต้นฉบับ (Optional)
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    รองรับไฟล์ PDF, Excel (.xlsx, .xls), Word (.docx), หรือรูปภาพสแกนสัญญาเดิม
-                  </div>
-                </div>
-              </div>
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold shadow-2xs transition">
-                <Upload className="w-3.5 h-3.5 text-slate-500" />
-                <span>{uploadingAttachment ? 'กำลังอัปโหลด...' : '+ เลือกไฟล์จากเครื่อง'}</span>
-                <input
-                  type="file"
-                  accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,.zip,.png,.jpg,.jpeg"
-                  disabled={uploadingAttachment}
-                  onChange={handleAttachmentUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          )}
-        </div>
+          <ReferenceAttachmentsCard
+            attachments={attachments}
+            canEdit={true}
+            uploading={uploadingAttachment}
+            onUploadFiles={handleUploadAttachments}
+            onRemove={handleRemoveAttachment}
+            title="แนบไฟล์เอกสารต้นฉบับ / สัญญาเดิม (สำหรับลง BOQ เก่า)"
+          />
         )}
 
         {/* Section: Grand Total Input for Attached Document */}
@@ -2010,6 +1882,14 @@ export default function EditDocumentPage() {
             )}
           </div>
         </div>
+
+        <ReferenceAttachmentsCard
+          attachments={attachments}
+          canEdit={true}
+          uploading={uploadingAttachment}
+          onUploadFiles={handleUploadAttachments}
+          onRemove={handleRemoveAttachment}
+        />
         </>
         )}
 
@@ -2025,9 +1905,9 @@ export default function EditDocumentPage() {
                 สามารถส่งเข้ากระบวนการรออนุมัติ (ไปแท็บรอ Approve) หรือบันทึกเก็บเป็นเอกสารที่อนุมัติแล้วทันที
               </p>
             </div>
-            {attachmentUrl && (
-              <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
-                <span>📎 มีไฟล์แนบ BOQ: แนะนำให้เลือก "บันทึกส่งรออนุมัติ"</span>
+            {attachments.length > 0 && (
+              <div className="text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                <span>📎 แนบไฟล์อ้างอิงแล้ว {attachments.length} ไฟล์</span>
               </div>
             )}
           </div>

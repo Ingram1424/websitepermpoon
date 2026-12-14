@@ -8,6 +8,7 @@ import { recordAuditLog } from '@/lib/audit';
 import { parseOptionalDate } from '@/lib/dateUtils';
 import { canManageDocuments } from '@/lib/roles';
 import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
+import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -312,6 +313,8 @@ export async function POST(request: Request) {
       });
     }
 
+    const normalizedAtt = normalizeAttachmentFields(body);
+
     // Run transaction to create document and initial Rev.00
     const newDoc = await prisma.$transaction(async (tx) => {
       const doc = await tx.document.create({
@@ -363,9 +366,10 @@ export async function POST(request: Request) {
           contactPerson: contactPerson || null,
           contactPhone: contactPhone || null,
           sitePhotoUrl: sitePhotoUrl || null,
-          attachmentUrl: attachmentUrl || null,
-          attachmentName: attachmentName || null,
-          attachmentSize: attachmentSize ? Number(attachmentSize) : null,
+          attachmentUrl: normalizedAtt.attachmentUrl,
+          attachmentName: normalizedAtt.attachmentName,
+          attachmentSize: normalizedAtt.attachmentSize,
+          attachmentsJson: normalizedAtt.attachmentsJson,
           notes: notes || null,
           paymentTerms: paymentTerms || null,
           executionDuration: executionDuration || null,

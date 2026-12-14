@@ -102,14 +102,17 @@ export async function GET(
       contentType = 'application/octet-stream';
     }
 
+    const isPreviewable = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.pdf'].includes(ext);
     const headers: Record<string, string> = {
       'Content-Type': contentType,
       'Cache-Control': 'private, max-age=3600',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Content-Security-Policy': isPreviewable
+        ? "default-src 'none'; frame-ancestors 'self'"
+        : "default-src 'none'; sandbox; frame-ancestors 'none'",
       'X-Content-Type-Options': 'nosniff',
     };
 
-    const isPreviewable = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.pdf'].includes(ext);
     if (isPreviewable) {
       headers['Content-Disposition'] = `inline; filename="${encodeURIComponent(downloadFilename)}"`;
     } else {

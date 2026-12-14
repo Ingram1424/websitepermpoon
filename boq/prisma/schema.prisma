@@ -180,6 +180,7 @@ model DocumentRevision {
   attachmentUrl     String?  // ลิงก์ไฟล์เอกสารต้นฉบับ/สัญญาเดิม (PDF, Excel)
   attachmentName    String?  // ชื่อไฟล์เดิม เช่น BOQ-พญาไท2-2567.pdf
   attachmentSize    Int?     // ขนาดไฟล์ (bytes)
+  attachmentsJson   String?  // รายการไฟล์แนบอ้างอิงหลายไฟล์ (JSON array)
 
   subtotal          Float    @default(0.0)
   discountAmount    Float    @default(0.0)

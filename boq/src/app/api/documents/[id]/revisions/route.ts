@@ -6,6 +6,7 @@ import { recordAuditLog } from '@/lib/audit';
 import { parseOptionalDate } from '@/lib/dateUtils';
 import { canManageDocuments } from '@/lib/roles';
 import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
+import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
 
 export async function GET(
   request: Request,
@@ -230,6 +231,17 @@ export async function POST(
     const finalGrandTotal = isOverrideGrandTotal ? (Number(grandTotal) || 0) : totals.grandTotal;
     const finalThaiBahtText = isOverrideGrandTotal ? thaiBahtText(finalGrandTotal) : totals.thaiBahtText;
 
+    const hasAttachmentPayload =
+      body.attachments !== undefined ||
+      body.attachmentsJson !== undefined ||
+      attachmentUrl !== undefined ||
+      attachmentName !== undefined ||
+      attachmentSize !== undefined;
+    const normalizedAtt = normalizeAttachmentFields(
+      hasAttachmentPayload ? body : {},
+      baseRevision
+    );
+
     const newRev = await prisma.$transaction(async (tx) => {
       // Mark all previous revisions as isLatest = false
       await tx.documentRevision.updateMany({
@@ -267,9 +279,10 @@ export async function POST(
           paymentTerms: paymentTerms !== undefined ? paymentTerms : baseRevision.paymentTerms,
           executionDuration: executionDuration !== undefined ? executionDuration : baseRevision.executionDuration,
           warrantyDuration: warrantyDuration !== undefined ? warrantyDuration : baseRevision.warrantyDuration,
-          attachmentUrl: attachmentUrl !== undefined ? (attachmentUrl ? attachmentUrl.trim() : null) : baseRevision.attachmentUrl,
-          attachmentName: attachmentName !== undefined ? (attachmentName ? attachmentName.trim() : null) : baseRevision.attachmentName,
-          attachmentSize: attachmentSize !== undefined ? (attachmentSize || null) : baseRevision.attachmentSize,
+          attachmentUrl: normalizedAtt.attachmentUrl,
+          attachmentName: normalizedAtt.attachmentName,
+          attachmentSize: normalizedAtt.attachmentSize,
+          attachmentsJson: normalizedAtt.attachmentsJson,
           vatRate: activeVatRate,
           isVatIncluded: activeIsVatIncluded,
           discountType: activeDiscountType,

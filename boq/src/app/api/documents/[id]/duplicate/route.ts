@@ -5,6 +5,7 @@ import { generateDocumentNumber } from '@/lib/sequence';
 import { recordAuditLog } from '@/lib/audit';
 import { canManageDocuments } from '@/lib/roles';
 import { documentAccessWhere } from '@/lib/permissions';
+import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
 
 export async function POST(
   request: Request,
@@ -77,6 +78,8 @@ export async function POST(
         },
       });
 
+      const normalizedAtt = normalizeAttachmentFields({}, sourceRev);
+
       const newRev = await tx.documentRevision.create({
         data: {
           documentId: newDoc.id,
@@ -93,6 +96,11 @@ export async function POST(
           paymentTerms: sourceRev.paymentTerms,
           executionDuration: sourceRev.executionDuration,
           warrantyDuration: sourceRev.warrantyDuration,
+          sitePhotoUrl: sourceRev.sitePhotoUrl,
+          attachmentUrl: normalizedAtt.attachmentUrl,
+          attachmentName: normalizedAtt.attachmentName,
+          attachmentSize: normalizedAtt.attachmentSize,
+          attachmentsJson: normalizedAtt.attachmentsJson,
           vatRate: sourceRev.vatRate,
           isVatIncluded: sourceRev.isVatIncluded,
           discountType: sourceRev.discountType,

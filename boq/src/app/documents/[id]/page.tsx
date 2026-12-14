@@ -7,7 +7,9 @@ import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { StatusBadge, DocTypeBadge, RevisionBadge } from '@/components/StatusBadge';
 import { parseSitePhotos, serializeSitePhotos } from '@/lib/photoUtils';
+import { parseAttachments, serializeAttachments, AttachmentItem } from '@/lib/attachmentUtils';
 import { canManageDocuments, canViewCosts, canViewProfit } from '@/lib/roles';
+import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
 import {
   FileText,
   Edit3,
@@ -206,84 +208,22 @@ export default function DocumentDetailPage() {
     }
   };
 
-  const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 4 * 1024 * 1024) {
-      alert(`ไฟล์ "${file.name}" มีขนาดเกิน 4 MB กรุณาเลือกไฟล์ที่มีขนาดไม่เกิน 4 MB`);
-      e.target.value = '';
-      return;
-    }
+  const handleUploadAttachments = async (fileList: FileList) => {
+    const targetRev =
+      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
+      document?.revisions?.[0];
+    const currentList = parseAttachments(targetRev);
 
     setUploadingAttachment(true);
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
-      });
-      if (res.status === 413) {
-        alert('ไฟล์มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับ (ขนาดสูงสุดไม่เกิน 4 MB)');
-        return;
-      }
-      const data = await res.json();
-      if (res.ok && data.url) {
-        const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
+      const { uploaded, errors } = await uploadAttachmentFiles(fileList, currentList.length);
+      if (errors.length > 0) alert(errors.join('\n'));
+      if (uploaded.length === 0) return;
 
-        // Optimistically update attachment
-        setDocument((prev: any) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            revisions: (prev.revisions || []).map((r: any) =>
-              r.id === targetRev?.id
-                ? {
-                    ...r,
-                    attachmentUrl: data.url,
-                    attachmentName: data.name || file.name,
-                    attachmentSize: data.size || file.size,
-                  }
-                : r
-            ),
-          };
-        });
+      const nextList: AttachmentItem[] = [...currentList, ...uploaded];
+      const first = nextList[0] || null;
+      const serialized = serializeAttachments(nextList);
 
-        const saveRes = await fetch(`/api/documents/${id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            revisionId: targetRev?.id,
-            attachmentUrl: data.url,
-            attachmentName: data.name || file.name,
-            attachmentSize: data.size || file.size,
-          }),
-        });
-        if (saveRes.ok) {
-          await fetchDocument(false);
-        } else {
-          alert('ไม่สามารถบันทึกไฟล์แนบลงเอกสารได้');
-          await fetchDocument(false);
-        }
-      } else {
-        alert(data.error || 'อัปโหลดไฟล์ล้มเหลว');
-      }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการอัปโหลดไฟล์');
-    } finally {
-      setUploadingAttachment(false);
-      e.target.value = '';
-    }
-  };
-
-  const handleRemoveAttachment = async () => {
-    if (!confirm('คุณต้องการลบไฟล์แนบต้นฉบับนี้ใช่หรือไม่?')) return;
-    setUploadingAttachment(true);
-    try {
-      const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
-
-      // Optimistically update attachment
       setDocument((prev: any) => {
         if (!prev) return prev;
         return {
@@ -292,9 +232,10 @@ export default function DocumentDetailPage() {
             r.id === targetRev?.id
               ? {
                   ...r,
-                  attachmentUrl: null,
-                  attachmentName: null,
-                  attachmentSize: null,
+                  attachmentsJson: serialized,
+                  attachmentUrl: first?.url ?? null,
+                  attachmentName: first?.name ?? null,
+                  attachmentSize: first?.size ?? null,
                 }
               : r
           ),
@@ -306,9 +247,57 @@ export default function DocumentDetailPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           revisionId: targetRev?.id,
-          attachmentUrl: null,
-          attachmentName: null,
-          attachmentSize: null,
+          attachments: nextList,
+        }),
+      });
+      if (saveRes.ok) {
+        await fetchDocument(false);
+      } else {
+        alert('ไม่สามารถบันทึกไฟล์แนบลงเอกสารได้');
+        await fetchDocument(false);
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการอัปโหลดไฟล์');
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const handleRemoveAttachmentAt = async (idxToRemove: number) => {
+    const targetRev =
+      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
+      document?.revisions?.[0];
+    const currentList = parseAttachments(targetRev);
+    const nextList = currentList.filter((_, idx) => idx !== idxToRemove);
+    const first = nextList[0] || null;
+    const serialized = serializeAttachments(nextList);
+
+    setUploadingAttachment(true);
+    try {
+      setDocument((prev: any) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          revisions: (prev.revisions || []).map((r: any) =>
+            r.id === targetRev?.id
+              ? {
+                  ...r,
+                  attachmentsJson: serialized,
+                  attachmentUrl: first?.url ?? null,
+                  attachmentName: first?.name ?? null,
+                  attachmentSize: first?.size ?? null,
+                }
+              : r
+          ),
+        };
+      });
+
+      const saveRes = await fetch(`/api/documents/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revisionId: targetRev?.id,
+          attachments: nextList,
         }),
       });
       if (saveRes.ok) {
@@ -424,7 +413,8 @@ export default function DocumentDetailPage() {
       (Number(it.amount) || 0) > 0
     )
   );
-  const isAttachmentOnly = Boolean(activeRev?.attachmentUrl && !hasCustomItems);
+  const activeAttachments = parseAttachments(activeRev);
+  const isAttachmentOnly = Boolean(activeAttachments.length > 0 && !hasCustomItems);
 
   return (
     <div className="flex-1 flex flex-col pb-20">
@@ -473,18 +463,17 @@ export default function DocumentDetailPage() {
             )}
 
             {/* Print / PDF Actions */}
-            {activeRev?.attachmentUrl ? (
+            {isAttachmentOnly ? (
               <>
-                <a
-                  href={activeRev.attachmentUrl}
+                <Link
+                  href={`/documents/${id}/print?revId=${activeRev?.id}&view=attachment`}
                   target="_blank"
-                  rel="noreferrer"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
-                  title="เปิดดูและสั่งพิมพ์ไฟล์แนบต้นฉบับโดยตรง"
+                  title="เปิดดูไฟล์แนบต้นฉบับ"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>พิมพ์ / ดูไฟล์แนบต้นฉบับ ({activeRev.attachmentName ? (activeRev.attachmentName.length > 20 ? activeRev.attachmentName.slice(0, 18) + '...' : activeRev.attachmentName) : 'ไฟล์แนบ'})</span>
-                </a>
+                  <span>ดู / พิมพ์ไฟล์แนบ ({activeAttachments.length})</span>
+                </Link>
 
                 <Link
                   href={`/documents/${id}/print?revId=${activeRev?.id}&view=form`}
@@ -624,7 +613,7 @@ export default function DocumentDetailPage() {
             {isAttachmentOnly ? (
               <>
                 <FileText className="w-4 h-4 text-emerald-600" />
-                <span>เอกสารแนบต้นฉบับ ({activeRev?.attachmentName ? (activeRev.attachmentName.length > 20 ? activeRev.attachmentName.slice(0, 18) + '...' : activeRev.attachmentName) : 'ไฟล์แนบ'})</span>
+                <span>📄 ไฟล์แนบ ({activeAttachments.length})</span>
               </>
             ) : (
               <>
@@ -660,160 +649,14 @@ export default function DocumentDetailPage() {
         {/* Tab 1: BOQ Items & Financial Summary */}
         {activeTab === 'boq' && (
           <div className="space-y-6">
-            {/* Attachment Section (Method 1: Original BOQ / Contract / Reference File) */}
-            <div className="bg-white p-4 sm:p-5 rounded-xl border-2 border-blue-200/80 shadow-xs space-y-3 bg-gradient-to-r from-blue-50/50 via-white to-slate-50/40">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <Paperclip className="w-4 h-4 text-white" />
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                      เอกสารแนบต้นฉบับ / สัญญาเดิม (PDF, Excel, ภาพสแกน)
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                        เอกสารอ้างอิง
-                      </span>
-                    </h4>
-                    <p className="text-[11px] text-slate-500">
-                      เอกสารต้นฉบับสัญญา หรือ BOQ เก่าที่นำเข้าบันทึกไว้ในระบบคู่กับ Revision นี้
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>
-                      {uploadingAttachment
-                        ? 'กำลังอัปโหลด...'
-                        : activeRev?.attachmentUrl
-                        ? 'เปลี่ยนไฟล์แนบ'
-                        : '+ อัปโหลดไฟล์แนบต้นฉบับ (ไม่เกิน 4 MB)'}
-                    </span>
-                    <input
-                      type="file"
-                      accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,.png,.jpg,.jpeg,.webp"
-                      disabled={uploadingAttachment}
-                      onChange={handleAttachmentUpload}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {activeRev?.attachmentUrl && (
-                    <button
-                      type="button"
-                      disabled={uploadingAttachment}
-                      onClick={handleRemoveAttachment}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-semibold transition"
-                      title="ลบไฟล์แนบ"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>ลบไฟล์</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {activeRev?.attachmentUrl ? (
-                <>
-                <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-blue-50 rounded-xl border border-blue-200">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                      <FileText className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-900 truncate">
-                        {activeRev.attachmentName || 'ไฟล์เอกสารต้นฉบับแนบ'}
-                      </div>
-                      <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-                        {activeRev.attachmentSize ? (
-                          <span>
-                            {activeRev.attachmentSize / 1024 > 1024
-                              ? (activeRev.attachmentSize / (1024 * 1024)).toFixed(2) + ' MB'
-                              : (activeRev.attachmentSize / 1024).toFixed(1) + ' KB'}
-                          </span>
-                        ) : null}
-                        <span>• จัดเก็บในระบบเรียบร้อย</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <a
-                      href={activeRev.attachmentUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      เปิดดู / สั่งพิมพ์ไฟล์แนบ
-                    </a>
-                    <a
-                      href={activeRev.attachmentUrl}
-                      download={activeRev.attachmentName}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-blue-700 border border-blue-200 text-xs font-semibold shadow-2xs transition"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      ดาวน์โหลด
-                    </a>
-                  </div>
-                </div>
-
-                {/* PDF Preview Inline */}
-                {(activeRev.attachmentName?.toLowerCase().endsWith('.pdf') || activeRev.attachmentUrl.toLowerCase().includes('.pdf')) && (
-                  <div className="border border-slate-200 rounded-xl overflow-hidden shadow-xs bg-white">
-                    <div className="bg-slate-800 text-white px-4 py-2 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-emerald-400" />
-                        <span className="font-semibold">แสดงตัวอย่างเอกสารแนบต้นฉบับ ({activeRev.attachmentName})</span>
-                      </div>
-                      <a
-                        href={activeRev.attachmentUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-semibold"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        เปิดเต็มจอ
-                      </a>
-                    </div>
-                    <iframe
-                      src={activeRev.attachmentUrl}
-                      className="w-full h-[650px] border-0"
-                      title="Attached Original Document Preview"
-                    />
-                  </div>
-                )}
-              </>
-              ) : (
-                <div className="border border-dashed border-blue-200 rounded-xl p-4 bg-white/70 flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                      <Paperclip className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-semibold text-slate-800">
-                        ยังไม่มีไฟล์เอกสารต้นฉบับแนบใน Revision นี้ (Optional)
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        สามารถแนบไฟล์สแกนสัญญาเก่า ใบเสนอราคาเดิม หรือเอกสารสเปกอ้างอิง (.pdf, .xlsx, .docx, รูปภาพ)
-                      </div>
-                    </div>
-                  </div>
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold shadow-2xs transition">
-                    <Upload className="w-3.5 h-3.5 text-slate-500" />
-                    <span>{uploadingAttachment ? 'กำลังอัปโหลด...' : '+ เลือกไฟล์จากเครื่อง (ไม่เกิน 4 MB)'}</span>
-                    <input
-                      type="file"
-                      accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,.png,.jpg,.jpeg,.webp"
-                      disabled={uploadingAttachment}
-                      onChange={handleAttachmentUpload}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
+            {/* Reference Attachments Section */}
+            <ReferenceAttachmentsCard
+              attachments={activeAttachments}
+              canEdit={canEditDocument}
+              uploading={uploadingAttachment}
+              onUploadFiles={handleUploadAttachments}
+              onRemove={handleRemoveAttachmentAt}
+            />
 
             {/* BOQ Table, Terms, Calculations, Signatures - Hidden if it's an attachment-only document */}
             {(!isAttachmentOnly || showSystemDetails) ? (

@@ -6,6 +6,14 @@ import { Printer, ArrowLeft, FileText, ExternalLink, Download } from 'lucide-rea
 import Link from 'next/link';
 import Image from 'next/image';
 import { parseSitePhotos } from '@/lib/photoUtils';
+import { parseAttachments, serializeAttachments, AttachmentItem } from '@/lib/attachmentUtils';
+import { useAuth } from '@/context/AuthContext';
+import { canManageDocuments } from '@/lib/roles';
+import {
+  AttachmentFileViewer,
+  ReferenceAttachmentsCard,
+  uploadAttachmentFiles,
+} from '@/components/ReferenceAttachments';
 
 // Helper to strip duplicate leading numbering like "1. ", "1) ", "1- " so the Items column alone holds the number
 const formatDescriptionTitle = (text: string) => {
@@ -252,12 +260,16 @@ function DocumentPrintContent() {
   const searchParams = useSearchParams();
   const revId = searchParams.get('revId');
   const viewParam = searchParams.get('view');
+  const attIdxParam = searchParams.get('attIdx');
+  const { user } = useAuth();
 
   const [document, setDocument] = useState<any>(null);
   const [settings, setSettings] = useState<any>(null);
   const [fetching, setFetching] = useState(true);
   const [unauthorized, setUnauthorized] = useState(false);
   const [printView, setPrintView] = useState<'attachment' | 'form'>('form');
+  const [selectedAttIdx, setSelectedAttIdx] = useState(0);
+  const [uploadingAtt, setUploadingAtt] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -280,10 +292,24 @@ function DocumentPrintContent() {
             const matched = doc.revisions.find((r: any) => r.id === revId);
             if (matched) rev = matched;
           }
-          const hasAtt = Boolean(rev?.attachmentUrl);
+          const atts = parseAttachments(rev);
+          const hasCustom = (rev?.categories || []).some((c: any) =>
+            (c.items || []).some((it: any) =>
+              Boolean(it.description && it.description !== '-' && it.description !== 'หมวดที่ 1' && it.description.trim() !== '') ||
+              (Number(it.materialPrice) || 0) > 0 ||
+              (Number(it.laborPrice) || 0) > 0 ||
+              (Number(it.amount) || 0) > 0
+            )
+          );
+          if (attIdxParam !== null) {
+            const idxNum = Number(attIdxParam);
+            setSelectedAttIdx(Number.isFinite(idxNum) && idxNum >= 0 && idxNum < atts.length ? idxNum : 0);
+          }
           if (viewParam === 'form') {
             setPrintView('form');
-          } else if (hasAtt) {
+          } else if (viewParam === 'attachment' || attIdxParam !== null) {
+            setPrintView(atts.length > 0 ? 'attachment' : 'form');
+          } else if (atts.length > 0 && !hasCustom) {
             setPrintView('attachment');
           } else {
             setPrintView('form');
@@ -294,7 +320,7 @@ function DocumentPrintContent() {
         console.error('Failed to load document for print:', err);
       })
       .finally(() => setFetching(false));
-  }, [id, revId, viewParam]);
+  }, [id, revId, viewParam, attIdxParam]);
 
   useEffect(() => {
     // Ensure parent <main> element background stays slate-200 so scrolling remains uniform
@@ -456,14 +482,69 @@ function DocumentPrintContent() {
     ? new Date(activeRev.documentDate).toLocaleDateString('th-TH')
     : new Date().toLocaleDateString('th-TH');
 
-  const hasAttachment = Boolean(activeRev?.attachmentUrl);
-  const isPdf = Boolean(
-    activeRev?.attachmentName?.toLowerCase().endsWith('.pdf') ||
-    activeRev?.attachmentUrl?.toLowerCase().includes('.pdf')
-  );
-  const isImage = Boolean(
-    /\.(jpg|jpeg|png|webp|svg)$/i.test(activeRev?.attachmentName || activeRev?.attachmentUrl || '')
-  );
+  const attachments = parseAttachments(activeRev);
+  const hasAttachment = attachments.length > 0;
+  const safeSelectedAttIdx = Math.min(Math.max(0, selectedAttIdx), Math.max(0, attachments.length - 1));
+  const selectedAttachment = attachments[safeSelectedAttIdx] || null;
+  const canEdit = canManageDocuments(user?.role || '');
+
+  const persistAttachments = async (nextList: AttachmentItem[]) => {
+    const first = nextList[0] || null;
+    const serialized = serializeAttachments(nextList);
+    setDocument((prev: any) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        revisions: (prev.revisions || []).map((r: any) =>
+          r.id === activeRev?.id
+            ? {
+                ...r,
+                attachmentsJson: serialized,
+                attachmentUrl: first?.url ?? null,
+                attachmentName: first?.name ?? null,
+                attachmentSize: first?.size ?? null,
+              }
+            : r
+        ),
+      };
+    });
+    const res = await fetch(`/api/documents/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        revisionId: activeRev?.id,
+        attachments: nextList,
+      }),
+    });
+    if (!res.ok) {
+      alert('ไม่สามารถอัปเดตรายการไฟล์แนบได้');
+    }
+  };
+
+  const handleUploadAttachments = async (fileList: FileList) => {
+    setUploadingAtt(true);
+    try {
+      const { uploaded, errors } = await uploadAttachmentFiles(fileList, attachments.length);
+      if (errors.length > 0) alert(errors.join('\n'));
+      if (uploaded.length > 0) {
+        await persistAttachments([...attachments, ...uploaded]);
+      }
+    } finally {
+      setUploadingAtt(false);
+    }
+  };
+
+  const handleRemoveAttachment = async (idxToRemove: number) => {
+    const nextList = attachments.filter((_, idx) => idx !== idxToRemove);
+    setUploadingAtt(true);
+    try {
+      await persistAttachments(nextList);
+      setSelectedAttIdx((prev) => Math.min(prev, Math.max(0, nextList.length - 1)));
+      if (nextList.length === 0) setPrintView('form');
+    } finally {
+      setUploadingAtt(false);
+    }
+  };
 
   const photos = parseSitePhotos(activeRev?.sitePhotoUrl);
   const photoPages: string[][] = [];
@@ -512,7 +593,7 @@ function DocumentPrintContent() {
           </span>
         </div>
 
-        {/* View Switcher Tabs (If attachment exists) */}
+        {/* View Switcher Tabs (If attachments exist) */}
         {hasAttachment && (
           <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs font-bold">
             <button
@@ -524,7 +605,7 @@ function DocumentPrintContent() {
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>📄 ไฟล์แนบต้นฉบับ ({activeRev?.attachmentName ? (activeRev.attachmentName.length > 15 ? activeRev.attachmentName.slice(0, 13) + '...' : activeRev.attachmentName) : 'PDF'})</span>
+              <span>📄 ไฟล์แนบ ({attachments.length})</span>
             </button>
             <button
               onClick={() => setPrintView('form')}
@@ -541,20 +622,20 @@ function DocumentPrintContent() {
         )}
 
         <div className="flex items-center gap-2">
-          {hasAttachment && printView === 'attachment' ? (
+          {hasAttachment && printView === 'attachment' && selectedAttachment ? (
             <>
               <a
-                href={activeRev.attachmentUrl}
+                href={selectedAttachment.url}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition"
               >
                 <Printer className="w-4 h-4" />
-                <span>เปิดพิมพ์ไฟล์ต้นฉบับเต็มจอ (Print PDF)</span>
+                <span>เปิดดูเต็มจอ / สั่งพิมพ์ไฟล์นี้</span>
               </a>
               <a
-                href={activeRev.attachmentUrl}
-                download={activeRev.attachmentName}
+                href={selectedAttachment.url}
+                download={selectedAttachment.name}
                 className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold border border-slate-300"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -575,59 +656,29 @@ function DocumentPrintContent() {
 
       {/* Attachment View */}
       {hasAttachment && printView === 'attachment' && (
-        <div className="max-w-[210mm] lg:max-w-5xl mx-auto space-y-4">
-          <div className="bg-white p-4 rounded-xl border border-slate-300 shadow-sm flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                <FileText className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-sm text-slate-900">{activeRev.attachmentName}</h3>
-                <p className="text-xs text-slate-500">เอกสารแนบต้นฉบับสัญญา / BOQ เดิมที่แนบไว้กับโครงการนี้</p>
-              </div>
-            </div>
-            <a
-              href={activeRev.attachmentUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
-            >
-              <ExternalLink className="w-4 h-4" />
-              เปิดหน้าต่างใหม่เพื่อสั่งพิมพ์ (Print)
-            </a>
+        <div className="no-print max-w-[210mm] lg:max-w-5xl mx-auto space-y-4">
+          {/* File selector bar for switching between multiple attachments */}
+          <div className="bg-white p-3 rounded-xl border border-slate-300 shadow-xs flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-700 mr-1">
+              เลือกดูไฟล์แนบ ({attachments.length} ไฟล์):
+            </span>
+            {attachments.map((att, idx) => (
+              <button
+                key={`${att.url}-tab-${idx}`}
+                type="button"
+                onClick={() => setSelectedAttIdx(idx)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                  safeSelectedAttIdx === idx
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {idx + 1}. {att.name}
+              </button>
+            ))}
           </div>
 
-          {isPdf ? (
-            <div className="bg-white rounded-xl border border-slate-300 shadow-xl overflow-hidden">
-              <iframe
-                src={activeRev.attachmentUrl}
-                className="w-full h-[85vh] border-0"
-                title="Attached Document Preview"
-              />
-            </div>
-          ) : isImage ? (
-            <div className="bg-white p-4 rounded-xl border border-slate-300 shadow-xl flex justify-center">
-              <img
-                src={activeRev.attachmentUrl}
-                alt="Attached Document"
-                className="max-w-full h-auto rounded-lg"
-              />
-            </div>
-          ) : (
-            <div className="bg-white p-10 rounded-xl border border-slate-300 shadow-xl text-center space-y-4">
-              <FileText className="w-14 h-14 text-blue-600 mx-auto" />
-              <h4 className="font-bold text-base text-slate-800">{activeRev.attachmentName}</h4>
-              <p className="text-xs text-slate-500">ไฟล์แนบเป็นไฟล์เอกสารสำนักงาน (Excel / Word)</p>
-              <a
-                href={activeRev.attachmentUrl}
-                download={activeRev.attachmentName}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md transition"
-              >
-                <Download className="w-4 h-4" />
-                ดาวน์โหลดไฟล์ต้นฉบับ
-              </a>
-            </div>
-          )}
+          {selectedAttachment && <AttachmentFileViewer attachment={selectedAttachment} />}
         </div>
       )}
 
@@ -1029,27 +1080,26 @@ function DocumentPrintContent() {
             </div>
           </div>
 
-          {/* Attached Document Reference Note if exists */}
-          {activeRev?.attachmentName && (
-            <div className="mt-2 text-[10.5px] text-slate-700 bg-blue-50 border border-blue-200 p-2 rounded-lg flex items-center justify-between print:bg-white print:border-none print:p-0 print:text-[9px]">
-              <div>
-                * เอกสารแนบอ้างอิงในระบบ: <strong>{activeRev.attachmentName}</strong>
-              </div>
-              {activeRev.attachmentUrl && (
-                <a
-                  href={activeRev.attachmentUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="no-print text-blue-700 font-bold hover:underline ml-2"
-                >
-                  (คลิกดู/พิมพ์ไฟล์แนบต้นฉบับ ↗)
-                </a>
-              )}
-            </div>
-          )}
-
         </div>
       </div>
+      )}
+
+      {/* Reference Attachments Bar under Quotation (hidden when printing to PDF) */}
+      {(!hasAttachment || printView === 'form') && (
+        <div className="no-print max-w-[210mm] mx-auto mt-5">
+          <ReferenceAttachmentsCard
+            attachments={attachments}
+            canEdit={canEdit}
+            uploading={uploadingAtt}
+            onUploadFiles={handleUploadAttachments}
+            onRemove={handleRemoveAttachment}
+            onView={(idx) => {
+              setSelectedAttIdx(idx);
+              setPrintView('attachment');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        </div>
       )}
 
       {/* Photo Pages: Rendered 2 photos side-by-side per page matching PP260013 Page 2 */}

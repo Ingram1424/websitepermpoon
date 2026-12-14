@@ -28,7 +28,19 @@ const nextConfig = {
   // standalone เฉพาะตอน build Docker (ตั้ง NEXT_STANDALONE=1 ใน Dockerfile) — ไม่ใช้ในโหมดรันในเครื่อง
   ...(process.env.NEXT_STANDALONE === '1' ? { output: 'standalone' } : {}),
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      {
+        source: '/uploads/:path*',
+        headers: [
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          {
+            key: 'Content-Security-Policy',
+            value: "default-src 'none'; frame-ancestors 'self'",
+          },
+        ],
+      },
+    ];
   },
 };
 
