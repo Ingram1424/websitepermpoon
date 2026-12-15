@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
+import { canManageDocuments, canViewAllDocumentTypes } from '@/lib/roles';
 import { FileCode2, Plus, Layers, Eye, Sparkles, X } from 'lucide-react';
 import Link from 'next/link';
 
@@ -24,6 +25,7 @@ export default function TemplatesPage() {
 
   useEffect(() => {
     if (!loading && !user) router.push('/login');
+    else if (user && !canViewAllDocumentTypes(user.role)) router.replace('/');
   }, [user, loading, router]);
 
   const loadTemplates = async () => {
@@ -40,7 +42,7 @@ export default function TemplatesPage() {
   };
 
   useEffect(() => {
-    if (user) loadTemplates();
+    if (user && canViewAllDocumentTypes(user.role)) loadTemplates();
   }, [user]);
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -83,7 +85,9 @@ export default function TemplatesPage() {
     }
   };
 
-  if (loading || !user) return <div className="p-8 text-center text-slate-400">กำลังโหลด...</div>;
+  if (loading || !user || !canViewAllDocumentTypes(user.role)) return <div className="p-8 text-center text-slate-400">กำลังโหลด...</div>;
+
+  const canManage = canManageDocuments(user.role);
 
   return (
     <div className="flex-1 flex flex-col">
@@ -91,13 +95,15 @@ export default function TemplatesPage() {
         title="เทมเพลตมาตรฐาน (BOQ Templates)"
         subtitle="ชุดรายการงานและสเปคมาตรฐานสำหรับดึงไปใช้งานในใบเสนอราคาได้อย่างรวดเร็ว"
         actions={
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
-          >
-            <Plus className="w-4 h-4" />
-            สร้าง Template ใหม่
-          </button>
+          canManage ? (
+            <button
+              onClick={() => setShowCreateModal(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              สร้าง Template ใหม่
+            </button>
+          ) : undefined
         }
       />
 
@@ -230,14 +236,16 @@ export default function TemplatesPage() {
               })()}
             </div>
 
-            <div className="pt-4 border-t border-slate-100 flex justify-end">
-              <Link
-                href="/documents/new"
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded text-xs"
-              >
-                ไปหน้าสร้างเอกสารเพื่อใช้งาน
-              </Link>
-            </div>
+            {canManage && (
+              <div className="pt-4 border-t border-slate-100 flex justify-end">
+                <Link
+                  href="/documents/new"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded text-xs"
+                >
+                  ไปหน้าสร้างเอกสารเพื่อใช้งาน
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       )}

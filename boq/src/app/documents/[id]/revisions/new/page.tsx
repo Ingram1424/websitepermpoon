@@ -2,16 +2,28 @@
 
 import React, { useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { useAuth } from '@/context/AuthContext';
+import { canManageDocuments } from '@/lib/roles';
 
 export default function NewRevisionPage() {
   const { id } = useParams() as { id: string };
   const router = useRouter();
+  const { user, loading } = useAuth();
 
   useEffect(() => {
+    if (loading) return;
+    if (!user) {
+      router.replace('/login');
+      return;
+    }
+    if (!canManageDocuments(user.role)) {
+      router.replace(id ? `/documents/${id}` : '/documents');
+      return;
+    }
     if (id) {
       router.replace(`/documents/${id}/edit`);
     }
-  }, [id, router]);
+  }, [id, router, user, loading]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 p-12 text-center text-slate-500">

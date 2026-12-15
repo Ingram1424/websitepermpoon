@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
+import { canViewCosts } from '@/lib/roles';
 
 export async function GET(
   request: Request,
@@ -74,6 +75,8 @@ export async function GET(
       return NextResponse.json({ error: 'Revision ที่ระบุต้องเป็นของเอกสารเดียวกัน' }, { status: 400 });
     }
 
+    const showCosts = canViewCosts(currentUser.role);
+
     // Flatten items for both
     const itemsA = revisionA.categories.flatMap((cat) =>
       cat.items.map((it) => ({
@@ -102,7 +105,7 @@ export async function GET(
       if (match) {
         matchedB.add(match.id);
         const qtyChanged = a.quantity !== match.quantity;
-        const priceChanged = a.unitPrice !== match.unitPrice;
+        const priceChanged = showCosts && a.unitPrice !== match.unitPrice;
         const specChanged = a.specification !== match.specification;
         const unitChanged = a.unit !== match.unit;
         const isModified = qtyChanged || priceChanged || specChanged || unitChanged;
@@ -113,7 +116,7 @@ export async function GET(
           description: a.description,
           itemA: a,
           itemB: match,
-          deltaAmount: match.amount - a.amount,
+          ...(showCosts ? { deltaAmount: match.amount - a.amount } : {}),
           changes: {
             quantity: qtyChanged ? { from: a.quantity, to: match.quantity } : null,
             unitPrice: priceChanged ? { from: a.unitPrice, to: match.unitPrice } : null,
@@ -128,7 +131,7 @@ export async function GET(
           description: a.description,
           itemA: a,
           itemB: null,
-          deltaAmount: -a.amount,
+          ...(showCosts ? { deltaAmount: -a.amount } : {}),
         });
       }
     });
@@ -142,28 +145,32 @@ export async function GET(
           description: b.description,
           itemA: null,
           itemB: b,
-          deltaAmount: b.amount,
+          ...(showCosts ? { deltaAmount: b.amount } : {}),
         });
       }
     });
 
-    // Totals comparison
-    const summary = {
-      subtotalA: revisionA.subtotal,
-      subtotalB: revisionB.subtotal,
-      subtotalDiff: revisionB.subtotal - revisionA.subtotal,
+    // Totals comparison (omit monetary summaries and deltas when !showCosts)
+    const summary: Record<string, unknown> = {
+      ...(showCosts
+        ? {
+            subtotalA: revisionA.subtotal,
+            subtotalB: revisionB.subtotal,
+            subtotalDiff: revisionB.subtotal - revisionA.subtotal,
 
-      discountA: revisionA.discountAmount,
-      discountB: revisionB.discountAmount,
-      discountDiff: revisionB.discountAmount - revisionA.discountAmount,
+            discountA: revisionA.discountAmount,
+            discountB: revisionB.discountAmount,
+            discountDiff: revisionB.discountAmount - revisionA.discountAmount,
 
-      vatA: revisionA.vatAmount,
-      vatB: revisionB.vatAmount,
-      vatDiff: revisionB.vatAmount - revisionA.vatAmount,
+            vatA: revisionA.vatAmount,
+            vatB: revisionB.vatAmount,
+            vatDiff: revisionB.vatAmount - revisionA.vatAmount,
 
-      grandTotalA: revisionA.grandTotal,
-      grandTotalB: revisionB.grandTotal,
-      grandTotalDiff: revisionB.grandTotal - revisionA.grandTotal,
+            grandTotalA: revisionA.grandTotal,
+            grandTotalB: revisionB.grandTotal,
+            grandTotalDiff: revisionB.grandTotal - revisionA.grandTotal,
+          }
+        : {}),
 
       termsA: revisionA.paymentTerms,
       termsB: revisionB.paymentTerms,
