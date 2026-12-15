@@ -83,12 +83,12 @@ function QuotationHeaderBlock({
           }}
         >
           <div
-            className="text-[31px] font-medium tracking-normal leading-tight"
-            style={{ fontFamily: 'var(--font-sarabun), sans-serif' }}
+            className="text-[30px] font-normal tracking-normal leading-none"
+            style={{ fontFamily: 'var(--font-arimo), Arial, sans-serif' }}
           >
             QUOTATION
           </div>
-          <div className="text-[21px] font-semibold mt-0.5 leading-tight">ใบเสนอราคา</div>
+          <div className="text-[20px] font-medium mt-1.5 leading-tight">ใบเสนอราคา</div>
         </div>
 
         <div className="relative w-28 h-[76px] shrink-0 flex items-center justify-center">

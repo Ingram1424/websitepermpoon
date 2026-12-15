@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Prompt, Sarabun } from 'next/font/google';
+import { Arimo, Prompt, Sarabun } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { Sidebar } from '@/components/Sidebar';
@@ -17,6 +17,13 @@ const sarabun = Sarabun({
   weight: ['400', '500', '600', '700'],
   display: 'swap',
   variable: '--font-sarabun',
+});
+
+const arimo = Arimo({
+  subsets: ['latin'],
+  weight: ['400', '700'],
+  display: 'swap',
+  variable: '--font-arimo',
 });
 
 export const metadata: Metadata = {
@@ -49,7 +56,7 @@ export default async function RootLayout({
       }
     : null;
   return (
-    <html lang="th" className={`${prompt.variable} ${sarabun.variable}`}>
+    <html lang="th" className={`${prompt.variable} ${sarabun.variable} ${arimo.variable}`}>
       <body className={`${prompt.className} font-sans min-h-screen bg-slate-50 antialiased flex flex-col md:flex-row text-slate-800 md:h-screen md:overflow-hidden`}>
         <AuthProvider initialUser={initialUser}>
           <Sidebar />
