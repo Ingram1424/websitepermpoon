@@ -82,7 +82,7 @@ function NewDocumentForm() {
   const [checkedSignatureUrl, setCheckedSignatureUrl] = useState('');
   const [checkedDate, setCheckedDate] = useState('');
 
-  const [approvedBy, setApprovedBy] = useState('ผู้มีอำนาจลงนาม / AUTHORIZED SIGNATURE');
+  const [approvedBy, setApprovedBy] = useState('นายเด่นศักดิ์ พูลเพิ่ม');
   const [approvedSignatureUrl, setApprovedSignatureUrl] = useState('');
   const [approvedDate, setApprovedDate] = useState(new Date().toISOString().slice(0, 10));
 
