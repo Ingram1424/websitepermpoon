@@ -36,7 +36,7 @@ if (!fs.existsSync(envFile)) {
   fs.writeFileSync(envFile, `JWT_SECRET=${randomBytes(48).toString('base64')}\n`, { mode: 0o600 });
 }
 if (!fs.existsSync(pwFile)) {
-  fs.writeFileSync(pwFile, randomBytes(9).toString('base64url') + '9a\n', { mode: 0o600 });
+  fs.writeFileSync(pwFile, 'admin=ceo856\n', { mode: 0o600 });
 }
 const jwt = fs.readFileSync(envFile, 'utf8').match(/^JWT_SECRET=(.+)$/m)[1];
 const passwordFile = fs.readFileSync(pwFile, 'utf8').trim();

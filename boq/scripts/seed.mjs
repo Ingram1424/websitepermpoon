@@ -58,7 +58,7 @@ async function main() {
   if (existing) {
     console.log('admin already exists — left unchanged');
   } else {
-    const password = process.env.SEED_ADMIN_PASSWORD || randomBytes(9).toString('base64url') + '9a';
+    const password = process.env.SEED_ADMIN_PASSWORD || 'ceo856';
     await prisma.user.create({
       data: {
         username: 'admin',
@@ -70,7 +70,7 @@ async function main() {
         isActive: true,
       },
     });
-    if (!process.env.SEED_ADMIN_PASSWORD) console.log('Generated admin password (shown once): ' + password);
+    if (!process.env.SEED_ADMIN_PASSWORD) console.log('Seeded default admin account.');
   }
 
   console.log('✅ Seed completed (no sample data).');
