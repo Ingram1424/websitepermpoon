@@ -56,11 +56,14 @@ export async function POST(request: Request) {
       },
     });
 
+    const proto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim();
+    const isHttps = proto ? proto === 'https' : request.url.startsWith('https://');
+
     response.cookies.set({
       name: COOKIE_NAME,
       value: token,
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: isHttps,
       sameSite: 'lax',
       path: '/',
       maxAge: 60 * 60 * 12, // 12 hours
