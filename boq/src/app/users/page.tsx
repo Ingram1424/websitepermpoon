@@ -360,11 +360,8 @@ export default function UsersPage() {
                       <span
                         className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold tracking-wider ${roleBadgeClass(u.role)}`}
                       >
-                        {ROLE_LABELS[u.role as Role] || u.role}
+                        {u.role === 'admin' ? 'ADMIN' : 'STAFF'}
                       </span>
-                      {u.role === 'customer' && u.customer?.name && (
-                        <div className="text-[10px] text-slate-500 mt-0.5">{u.customer.name}</div>
-                      )}
                     </td>
                     <td className="p-3 text-center font-mono font-bold text-slate-700">
                       {u._count?.createdDocuments || 0} ฉบับ
