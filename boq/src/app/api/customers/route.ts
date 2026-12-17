@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma, CI } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { canManageProjects, canViewAllProjects } from '@/lib/roles';
+import { canDeleteProjects, canManageProjects, canViewAllProjects } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่จัดการข้อมูลลูกค้าได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการข้อมูลลูกค้าได้' }, { status: 403 });
     }
 
     const body = await request.json();
@@ -131,7 +131,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่แก้ไขข้อมูลลูกค้าได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่แก้ไขข้อมูลลูกค้าได้' }, { status: 403 });
     }
 
     const body = await request.json();
@@ -179,8 +179,8 @@ export async function DELETE(request: Request) {
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่ลบข้อมูลลูกค้าได้' }, { status: 403 });
+    if (!canDeleteProjects(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่ลบข้อมูลลูกค้าได้' }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);

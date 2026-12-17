@@ -31,11 +31,7 @@ import { ROLE_LABELS, type Role } from '@/lib/roles';
 
 const SHORT_ROLE_LABELS: Record<Role, string> = {
   admin: 'Admin',
-  pm: 'PM',
-  accounting: 'AC',
-  pe: 'PE',
-  tech: 'Tech',
-  customer: 'Customer',
+  staff: 'Staff',
 };
 
 export function Sidebar() {
@@ -141,7 +137,7 @@ export function Sidebar() {
           href: '/documents/new',
           icon: PlusCircle,
           active: pathname === '/documents/new',
-          allowedRoles: ['admin', 'accounting'],
+          allowedRoles: ['admin', 'staff'],
         },
       ],
     },
@@ -158,7 +154,7 @@ export function Sidebar() {
     },
     {
       title: 'รายชื่อลูกค้าและลูกค้า (Directory)',
-      allowedRoles: ['admin', 'pm', 'accounting'],
+      allowedRoles: ['admin', 'staff'],
       items: [
         {
           name: 'รายชื่อลูกค้า',
@@ -176,7 +172,7 @@ export function Sidebar() {
           href: '/users',
           icon: UserCog,
           active: pathname.startsWith('/users'),
-          allowedRoles: ['admin', 'pm'],
+          allowedRoles: ['admin'],
         },
         {
           name: 'ตั้งค่าระบบและบริษัท',

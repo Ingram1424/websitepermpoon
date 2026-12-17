@@ -52,70 +52,33 @@ test('limiter is per key', () => {
   assert.equal(loginBlockedFor('b|x', 5_100), 0);
 });
 
-test('6-role permission matrix accepts all 6 roles and rejects legacy staff', () => {
-  for (const r of ['admin', 'pm', 'accounting', 'pe', 'tech', 'customer']) {
+test('2-role permission matrix accepts admin/staff and rejects legacy 6-role names', () => {
+  for (const r of ['admin', 'staff']) {
     assert.equal(isRole(r), true);
   }
-  assert.equal(isRole('staff'), false);
+  for (const legacy of ['pm', 'accounting', 'pe', 'tech', 'customer']) {
+    assert.equal(isRole(legacy), false);
+  }
 });
 
-test('6-role capability helpers match permission table', () => {
-  // Project scope: Admin, PM, Accounting see all; PE, Tech, Customer see scoped
-  assert.equal(canViewAllProjects('admin'), true);
-  assert.equal(canViewAllProjects('pm'), true);
-  assert.equal(canViewAllProjects('accounting'), true);
-  assert.equal(canViewAllProjects('pe'), false);
-  assert.equal(canViewAllProjects('tech'), false);
-  assert.equal(canViewAllProjects('customer'), false);
+test('2-role capability helpers match Admin vs Staff specification', () => {
+  // Both Admin & Staff: docs, print, compare, add/edit customers & projects, view costs/profit
+  for (const r of ['admin', 'staff']) {
+    assert.equal(canManageDocuments(r), true);
+    assert.equal(canManageProjects(r), true);
+    assert.equal(canViewCosts(r), true);
+    assert.equal(canViewProfit(r), true);
+    assert.equal(canViewAllProjects(r), true);
+    assert.equal(canViewAllDocumentTypes(r), true);
+  }
 
-  // Create/edit/delete projects: Admin, PM only
-  assert.equal(canManageProjects('admin'), true);
-  assert.equal(canManageProjects('pm'), true);
-  assert.equal(canManageProjects('accounting'), false);
-  assert.equal(canManageProjects('pe'), false);
-  assert.equal(canManageProjects('tech'), false);
-  assert.equal(canManageProjects('customer'), false);
-  assert.equal(canDeleteProjects('pm'), true);
-  assert.equal(canDeleteProjects('accounting'), false);
-
-  // Manage users: Admin, PM only (company settings: Admin only)
+  // Admin-only: manage users, company settings/vault/backup, delete project
   assert.equal(canManageUsers('admin'), true);
-  assert.equal(canManageUsers('pm'), true);
-  assert.equal(canManageUsers('accounting'), false);
+  assert.equal(canManageUsers('staff'), false);
   assert.equal(canManageCompanySettings('admin'), true);
-  assert.equal(canManageCompanySettings('pm'), false);
-
-  // Cost management / documents: Admin, Accounting only
-  assert.equal(canManageDocuments('admin'), true);
-  assert.equal(canManageDocuments('accounting'), true);
-  assert.equal(canManageDocuments('pm'), false);
-  assert.equal(canManageDocuments('pe'), false);
-  assert.equal(canManageDocuments('tech'), false);
-  assert.equal(canManageDocuments('customer'), false);
-
-  // View costs / project value: Admin, PM, Accounting, PE
-  assert.equal(canViewCosts('admin'), true);
-  assert.equal(canViewCosts('pm'), true);
-  assert.equal(canViewCosts('accounting'), true);
-  assert.equal(canViewCosts('pe'), true);
-  assert.equal(canViewCosts('tech'), false);
-  assert.equal(canViewCosts('customer'), false);
-
-  // View profit: Admin, Accounting only
-  assert.equal(canViewProfit('admin'), true);
-  assert.equal(canViewProfit('accounting'), true);
-  assert.equal(canViewProfit('pm'), false);
-  assert.equal(canViewProfit('pe'), false);
-  assert.equal(canViewProfit('tech'), false);
-  assert.equal(canViewProfit('customer'), false);
-
-  // View Contract/PO (all doc types): Admin, PM, Accounting, PE
-  assert.equal(canViewAllDocumentTypes('admin'), true);
-  assert.equal(canViewAllDocumentTypes('pm'), true);
-  assert.equal(canViewAllDocumentTypes('accounting'), true);
-  assert.equal(canViewAllDocumentTypes('pe'), true);
-  assert.equal(canViewAllDocumentTypes('tech'), false);
-  assert.equal(canViewAllDocumentTypes('customer'), false);
+  assert.equal(canManageCompanySettings('staff'), false);
+  assert.equal(canDeleteProjects('admin'), true);
+  assert.equal(canDeleteProjects('staff'), false);
 });
 
 test('attachmentUtils: sanitizes dangerous URLs, supports legacy single file, and caps at 20 files', () => {

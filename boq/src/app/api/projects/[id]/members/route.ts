@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { canManageProjects } from '@/lib/roles';
+import { canManageUsers } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +14,8 @@ export async function GET(
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่สามารถกำหนดทีมงานโครงการได้' }, { status: 403 });
+    if (!canManageUsers(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถกำหนดทีมงานโครงการได้' }, { status: 403 });
     }
 
     const project = await prisma.project.findUnique({
@@ -68,8 +68,8 @@ export async function PUT(
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่สามารถกำหนดทีมงานโครงการได้' }, { status: 403 });
+    if (!canManageUsers(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถกำหนดทีมงานโครงการได้' }, { status: 403 });
     }
 
     const project = await prisma.project.findUnique({

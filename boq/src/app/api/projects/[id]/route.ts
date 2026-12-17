@@ -66,7 +66,7 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่สามารถแก้ไขโครงการได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถแก้ไขโครงการได้' }, { status: 403 });
     }
 
     const { id } = params;
@@ -104,7 +104,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canDeleteProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่สามารถลบโครงการได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถลบโครงการได้' }, { status: 403 });
     }
 
     const { id } = params;

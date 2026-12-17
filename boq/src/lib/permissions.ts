@@ -17,17 +17,6 @@ export function projectAccessWhere(user: PermissionUser): Record<string, unknown
         return {};
     }
     const uid = user.userId ?? user.id ?? '';
-    if (user.role === 'customer') {
-        if (user.customerId) {
-            return {
-                OR: [
-                    { customerId: user.customerId },
-                    { members: { some: { userId: uid } } },
-                ],
-            };
-        }
-        return { members: { some: { userId: uid } } };
-    }
     return { members: { some: { userId: uid } } };
 }
 

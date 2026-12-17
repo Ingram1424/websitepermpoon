@@ -14,7 +14,7 @@ export async function GET() {
     }
 
     if (!canManageUsers(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่จัดการผู้ใช้ได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่จัดการผู้ใช้ได้' }, { status: 403 });
     }
 
     const isAdmin = canManageCompanySettings(currentUser.role);
@@ -51,11 +51,11 @@ export async function POST(request: Request) {
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser || !canManageUsers(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่สามารถเพิ่มผู้ใช้ได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถเพิ่มผู้ใช้ได้' }, { status: 403 });
     }
 
     const body = await request.json();
-    const { username, password, email, name, role = 'pe', customerId } = body;
+    const { username, password, email, name, role = 'staff', customerId } = body;
 
     if (typeof username !== 'string' || !username.trim() ||
         typeof password !== 'string' || !password ||
@@ -69,15 +69,8 @@ export async function POST(request: Request) {
     if (role === 'admin' && !canManageCompanySettings(currentUser.role)) {
       return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถสร้างบัญชี Admin ได้' }, { status: 403 });
     }
-    const cleanCustomerId = role === 'customer' && typeof customerId === 'string' && customerId.trim()
-      ? customerId.trim()
-      : null;
-    if (cleanCustomerId) {
-      const cust = await prisma.customer.findUnique({ where: { id: cleanCustomerId }, select: { id: true } });
-      if (!cust) {
-        return NextResponse.json({ error: 'ไม่พบข้อมูลลูกค้าที่เลือก' }, { status: 400 });
-      }
-    }
+    const cleanCustomerId = null;
+    void customerId;
     const pwError = validatePassword(password);
     if (pwError) {
       return NextResponse.json({ error: pwError }, { status: 400 });
@@ -174,25 +167,9 @@ export async function PUT(request: Request) {
         return NextResponse.json({ error: 'กรุณาเลือกบทบาทผู้ใช้ที่ถูกต้อง' }, { status: 400 });
       }
       data.role = role;
-      if (role !== 'customer') {
-        data.customerId = null;
-      }
+      data.customerId = null;
     }
-    const effectiveRole = (data.role ?? targetUser.role) as string;
-    if (customerId !== undefined && isManager) {
-      if (effectiveRole !== 'customer') {
-        data.customerId = null;
-      } else {
-        const cleanCustomerId = typeof customerId === 'string' && customerId.trim() ? customerId.trim() : null;
-        if (cleanCustomerId) {
-          const cust = await prisma.customer.findUnique({ where: { id: cleanCustomerId }, select: { id: true } });
-          if (!cust) {
-            return NextResponse.json({ error: 'ไม่พบข้อมูลลูกค้าที่เลือก' }, { status: 400 });
-          }
-        }
-        data.customerId = cleanCustomerId;
-      }
-    }
+    void customerId;
 
     if (name !== undefined) {
       if (!name.trim()) {
@@ -279,7 +256,9 @@ export async function PUT(request: Request) {
       });
       cookies().set(COOKIE_NAME, token, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
+        secure:
+          (request.headers.get('x-forwarded-proto') || '').split(',')[0].trim() === 'https' ||
+          new URL(request.url).protocol === 'https:',
         sameSite: 'lax',
         maxAge: 60 * 60 * 24 * 7,
         path: '/',

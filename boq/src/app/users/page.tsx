@@ -21,7 +21,7 @@ export default function UsersPage() {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<Role>('pe');
+  const [role, setRole] = useState<Role>('staff');
   const [customerId, setCustomerId] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -33,7 +33,7 @@ export default function UsersPage() {
   const [editEmail, setEditEmail] = useState('');
   const [editPassword, setEditPassword] = useState('');
   const [editCurrentPassword, setEditCurrentPassword] = useState('');
-  const [editRole, setEditRole] = useState<Role>('pe');
+  const [editRole, setEditRole] = useState<Role>('staff');
   const [editCustomerId, setEditCustomerId] = useState('');
   const [editSaving, setEditSaving] = useState(false);
 
@@ -93,7 +93,7 @@ export default function UsersPage() {
           name: name.trim(),
           email: email.trim(),
           role,
-          customerId: role === 'customer' ? (customerId || null) : null,
+          customerId: null,
         }),
       });
       const data = await res.json();
@@ -103,7 +103,7 @@ export default function UsersPage() {
         setPassword('');
         setName('');
         setEmail('');
-        setRole('pe');
+        setRole('staff');
         setCustomerId('');
         loadUsers();
       } else {
@@ -125,7 +125,7 @@ export default function UsersPage() {
     setEditCurrentPassword('');
     setShowEditPw(false);
     setShowEditCurrentPw(false);
-    setEditRole((targetUser.role as Role) || 'pe');
+    setEditRole((targetUser.role as Role) || 'staff');
     setEditCustomerId(targetUser.customerId || '');
     setShowEditModal(true);
   };
@@ -189,7 +189,7 @@ export default function UsersPage() {
           email: editEmail.trim(),
           ...(canManageUsers(user?.role || '') && editId !== user?.id ? {
             role: editRole,
-            customerId: editRole === 'customer' ? (editCustomerId || null) : null,
+            customerId: null,
           } : {}),
           ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
           ...(editId === user?.id && editPassword.trim() ? { currentPassword: editCurrentPassword.trim() } : {}),
@@ -263,11 +263,7 @@ export default function UsersPage() {
   const roleBadgeClass = (targetRole: string) => {
     switch (targetRole) {
       case 'admin': return 'bg-purple-100 text-purple-800 border border-purple-200';
-      case 'pm': return 'bg-indigo-100 text-indigo-800 border border-indigo-200';
-      case 'accounting': return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
-      case 'pe': return 'bg-blue-100 text-blue-800 border border-blue-200';
-      case 'tech': return 'bg-amber-100 text-amber-800 border border-amber-200';
-      case 'customer': return 'bg-slate-100 text-slate-700 border border-slate-300';
+      case 'staff': return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
       default: return 'bg-slate-100 text-slate-700 border border-slate-200';
     }
   };
@@ -276,7 +272,7 @@ export default function UsersPage() {
     <div className="flex-1 flex flex-col">
       <Header
         title="จัดการบัญชีผู้ใช้งาน (User Management)"
-        subtitle="จัดการบัญชีผู้ใช้ กำหนดสิทธิ์ทั้ง 6 บทบาท (Admin, PM, AC, PE, Tech, Customer) และตั้งรหัสผ่านใหม่"
+        subtitle="จัดการบัญชีผู้ใช้ กำหนดสิทธิ์ (Admin / Staff) และตั้งรหัสผ่านใหม่"
         actions={
           canManageUsers(user.role) ? (
             <button
@@ -526,22 +522,6 @@ export default function UsersPage() {
                 </select>
               </div>
 
-              {role === 'customer' && (
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">ผูกกับรายชื่อลูกค้า (Customer Account)</label>
-                  <select
-                    value={customerId}
-                    onChange={(e) => setCustomerId(e.target.value)}
-                    className="w-full border border-slate-300 rounded p-2 bg-white"
-                  >
-                    <option value="">-- ไม่ผูก (เข้าดูได้เฉพาะโครงการที่มอบหมาย) --</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
@@ -698,22 +678,6 @@ export default function UsersPage() {
                   </div>
                 )}
               </div>
-
-              {editRole === 'customer' && canManageUsers(user.role) && editId !== user?.id && (
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">ผูกกับรายชื่อลูกค้า (Customer Account)</label>
-                  <select
-                    value={editCustomerId}
-                    onChange={(e) => setEditCustomerId(e.target.value)}
-                    className="w-full border border-slate-300 rounded p-2 bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                  >
-                    <option value="">-- ไม่ผูก (เข้าดูได้เฉพาะโครงการที่มอบหมาย) --</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
-                    ))}
-                  </select>
-                </div>
-              )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button

@@ -1,90 +1,70 @@
-export const ROLES = ['admin', 'pm', 'accounting', 'pe', 'tech', 'customer'] as const;
+export const ROLES = ['admin', 'staff'] as const;
 
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
     admin: 'Admin (ผู้ดูแลระบบ)',
-    pm: 'PM (ผู้จัดการโครงการ)',
-    accounting: 'Accounting (บัญชี/การเงิน)',
-    pe: 'PE (วิศวกรโครงการ)',
-    tech: 'Tech (ช่างเทคนิค)',
-    customer: 'Customer (ลูกค้า)',
+    staff: 'Staff (พนักงาน)',
 };
 
-export function isRole(value: string): value is Role {
-    return (ROLES as readonly string[]).includes(value);
+export function isRole(value: unknown): value is Role {
+    return typeof value === 'string' && (ROLES as readonly string[]).includes(value);
 }
 
 /**
- * Create / edit / delete projects & customer records, and assign project members.
- * Table row: "สร้าง / แก้ไข / ลบโครงการ" -> Admin, PM
+ * Create / edit projects & customer records.
+ * Both Admin and Staff.
  */
 export function canManageProjects(role: string): boolean {
-    return role === 'admin' || role === 'pm';
-}
-
-export function canDeleteProjects(role: string): boolean {
-    return role === 'admin' || role === 'pm';
+    return role === 'admin' || role === 'staff';
 }
 
 /**
- * Manage user accounts & permissions (PM cannot modify Admin or reveal passwords).
- * Table row: "จัดการสิทธิ์ผู้ใช้ (Permissions)" -> Admin, PM
+ * Delete projects (and customer / location records).
+ * Admin only.
+ */
+export function canDeleteProjects(role: string): boolean {
+    return role === 'admin';
+}
+
+/**
+ * Manage all user accounts, roles, suspensions & deletions.
+ * Admin only.
  */
 export function canManageUsers(role: string): boolean {
-    return role === 'admin' || role === 'pm';
+    return role === 'admin';
 }
 
 /**
- * Manage BOQ costs, rates, items, and create/edit/delete documents & templates.
- * Table row: "Cost Management (จัดการต้นทุน / ค่าใช้จ่าย / เรท)" -> Admin, Accounting
+ * Create / edit / print / compare BOQ & quotation documents and templates.
+ * Both Admin and Staff.
  */
 export function canManageDocuments(role: string): boolean {
-    return role === 'admin' || role === 'accounting';
+    return role === 'admin' || role === 'staff';
 }
 
-/**
- * View project budgets, unit prices, costs, and document monetary totals.
- * Table row: "ดูมูลค่า / ต้นทุน / ค่าใช้จ่ายโครงการ" -> Admin, PM, Accounting, PE
- */
 export function canViewCosts(role: string): boolean {
-    return role === 'admin' || role === 'pm' || role === 'accounting' || role === 'pe';
+    return role === 'admin' || role === 'staff';
 }
 
-/**
- * View profit / overhead breakdown on documents & projects.
- * Table row: "ดูผลกำไร / กำไรสุทธิ" -> Admin, Accounting
- */
 export function canViewProfit(role: string): boolean {
-    return role === 'admin' || role === 'accounting';
+    return role === 'admin' || role === 'staff';
 }
 
-/**
- * View all projects without requiring ProjectMember assignment or Customer ownership.
- * Table row: "ขอบเขตโครงการที่เห็น" -> Admin, PM, Accounting = ทุกโครงการ
- */
 export function canViewAllProjects(role: string): boolean {
-    return role === 'admin' || role === 'pm' || role === 'accounting';
+    return role === 'admin' || role === 'staff';
 }
 
-/**
- * View contract / quotation (PO) documents in addition to BOQ documents.
- * Table rows: "ดูเอกสาร สัญญา / PO" -> Admin, PM, Accounting, PE;
- *             "ดูเอกสาร BOQ / แบบแปลน" -> All 6 roles
- */
 export function canViewAllDocumentTypes(role: string): boolean {
-    return role === 'admin' || role === 'pm' || role === 'accounting' || role === 'pe';
+    return role === 'admin' || role === 'staff';
 }
 
-/**
- * View the full customer & location directory.
- */
 export function canViewCustomerDirectory(role: string): boolean {
-    return role === 'admin' || role === 'pm' || role === 'accounting';
+    return role === 'admin' || role === 'staff';
 }
 
 /**
- * Admin-only operations: company settings, logo/signature, sequences, backups, password reveal vault.
+ * Admin-only operations: company settings, logo/signature, sequences, backups, password reveal vault, per-staff dashboard filter.
  */
 export function canManageCompanySettings(role: string): boolean {
     return role === 'admin';

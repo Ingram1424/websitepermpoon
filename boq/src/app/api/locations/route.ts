@@ -52,7 +52,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่จัดการสถานที่ได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการสถานที่ได้' }, { status: 403 });
     }
 
     const body = await request.json();
@@ -101,7 +101,7 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่จัดการสถานที่ได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการสถานที่ได้' }, { status: 403 });
     }
 
     const body = await request.json();
@@ -142,7 +142,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     if (!canDeleteProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ PM เท่านั้นที่ลบสถานที่ได้' }, { status: 403 });
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่ลบสถานที่ได้' }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);
