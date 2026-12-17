@@ -6,7 +6,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { StatusBadge, DocTypeBadge, RevisionBadge } from '@/components/StatusBadge';
-import { parseSitePhotos, serializeSitePhotos } from '@/lib/photoUtils';
+import { parseSitePhotos, parseSitePhotoSections, serializeSitePhotoSections } from '@/lib/photoUtils';
+import { compressImageIfNeeded } from '@/lib/imageCompress';
 import { parseAttachments, serializeAttachments, AttachmentItem } from '@/lib/attachmentUtils';
 import { canManageDocuments, canViewCosts, canViewProfit } from '@/lib/roles';
 import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
@@ -53,21 +54,15 @@ export default function DocumentDetailPage() {
   const [showSystemDetails, setShowSystemDetails] = useState(false);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canEditDocument) return;
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
-
-    for (const file of files) {
-      if (file.size > 4 * 1024 * 1024) {
-        alert(`ไฟล์รูปภาพ "${file.name}" มีขนาดเกิน 4 MB กรุณาเลือกรูปภาพขนาดไม่เกิน 4 MB`);
-        e.target.value = '';
-        return;
-      }
-    }
 
     setUploadingPhoto(true);
     try {
       const uploadedUrls: string[] = [];
-      for (const file of files) {
+      for (const rawFile of files) {
+        const { file } = await compressImageIfNeeded(rawFile);
         const formData = new FormData();
         formData.append('file', file);
         const res = await fetch('/api/upload', {
@@ -75,23 +70,30 @@ export default function DocumentDetailPage() {
           body: formData,
         });
         if (res.status === 413) {
-          alert(`ไฟล์ "${file.name}" มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับ (ไม่เกิน 4 MB)`);
+          alert(`ไฟล์ "${rawFile.name}" มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับแม้หลังย่อขนาดแล้ว (ไม่เกิน 4 MB)`);
           continue;
         }
         const data = await res.json();
         if (res.ok && data.url) {
           uploadedUrls.push(data.url);
         } else {
-          alert(data.error || `อัปโหลดรูปภาพ "${file.name}" ไม่สำเร็จ`);
+          alert(data.error || `อัปโหลดรูปภาพ "${rawFile.name}" ไม่สำเร็จ`);
         }
       }
 
       if (uploadedUrls.length > 0) {
         const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
-        const existingPhotos = parseSitePhotos(targetRev?.sitePhotoUrl);
-        const combined = [...existingPhotos, ...uploadedUrls];
+        const existingSections = parseSitePhotoSections(targetRev?.sitePhotoUrl);
+        const nextSections =
+          existingSections.length > 0
+            ? existingSections.map((sec, idx) =>
+                idx === existingSections.length - 1
+                  ? { ...sec, photos: [...sec.photos, ...uploadedUrls] }
+                  : sec
+              )
+            : [{ title: '', photos: uploadedUrls }];
 
-        const serialized = serializeSitePhotos(combined);
+        const serialized = serializeSitePhotoSections(nextSections);
 
         // Optimistically update document in memory so scroll position never jumps!
         setDocument((prev: any) => {
@@ -130,13 +132,20 @@ export default function DocumentDetailPage() {
   };
 
   const handleRemoveSpecificPhoto = async (indexToRemove: number) => {
+    if (!canEditDocument) return;
     if (!confirm('คุณต้องการลบรูปภาพประกอบนี้ใช่หรือไม่?')) return;
     setUploadingPhoto(true);
     try {
       const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
-      const existingPhotos = parseSitePhotos(targetRev?.sitePhotoUrl);
-      const remaining = existingPhotos.filter((_, idx) => idx !== indexToRemove);
-      const serialized = serializeSitePhotos(remaining);
+      const sections = parseSitePhotoSections(targetRev?.sitePhotoUrl);
+      let cursor = 0;
+      const nextSections = sections
+        .map((sec) => ({
+          ...sec,
+          photos: sec.photos.filter(() => cursor++ !== indexToRemove),
+        }))
+        .filter((sec) => sec.photos.length > 0);
+      const serialized = serializeSitePhotoSections(nextSections);
 
       // Optimistically update in memory
       setDocument((prev: any) => {
@@ -263,12 +272,7 @@ export default function DocumentDetailPage() {
     }
   };
 
-  const handleRemoveAttachmentAt = async (idxToRemove: number) => {
-    const targetRev =
-      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
-      document?.revisions?.[0];
-    const currentList = parseAttachments(targetRev);
-    const nextList = currentList.filter((_, idx) => idx !== idxToRemove);
+  const persistAttachmentList = async (targetRevId: string | undefined, nextList: AttachmentItem[], errMsg: string) => {
     const first = nextList[0] || null;
     const serialized = serializeAttachments(nextList);
 
@@ -279,7 +283,7 @@ export default function DocumentDetailPage() {
         return {
           ...prev,
           revisions: (prev.revisions || []).map((r: any) =>
-            r.id === targetRev?.id
+            r.id === targetRevId
               ? {
                   ...r,
                   attachmentsJson: serialized,
@@ -296,21 +300,43 @@ export default function DocumentDetailPage() {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          revisionId: targetRev?.id,
+          revisionId: targetRevId,
           attachments: nextList,
         }),
       });
       if (saveRes.ok) {
         await fetchDocument(false);
       } else {
-        alert('ไม่สามารถลบไฟล์แนบได้');
+        alert(errMsg);
         await fetchDocument(false);
       }
     } catch {
-      alert('เกิดข้อผิดพลาดในการลบไฟล์แนบ');
+      alert(errMsg);
     } finally {
       setUploadingAttachment(false);
     }
+  };
+
+  const handleRemoveAttachmentAt = async (idxToRemove: number) => {
+    const targetRev =
+      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
+      document?.revisions?.[0];
+    const currentList = parseAttachments(targetRev);
+    const nextList = currentList.filter((_, idx) => idx !== idxToRemove);
+    await persistAttachmentList(targetRev?.id, nextList, 'ไม่สามารถลบไฟล์แนบได้');
+  };
+
+  const handleSetPrimaryAttachment = async (idxToPromote: number) => {
+    const targetRev =
+      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
+      document?.revisions?.[0];
+    const currentList = parseAttachments(targetRev);
+    if (idxToPromote <= 0 || idxToPromote >= currentList.length) return;
+    const nextList = [
+      currentList[idxToPromote],
+      ...currentList.filter((_, idx) => idx !== idxToPromote),
+    ];
+    await persistAttachmentList(targetRev?.id, nextList, 'ไม่สามารถตั้งไฟล์หลักได้');
   };
 
   const fetchDocument = async (showLoading = false) => {
@@ -656,6 +682,7 @@ export default function DocumentDetailPage() {
               uploading={uploadingAttachment}
               onUploadFiles={handleUploadAttachments}
               onRemove={handleRemoveAttachmentAt}
+              onSetPrimary={handleSetPrimaryAttachment}
             />
 
             {/* BOQ Table, Terms, Calculations, Signatures - Hidden if it's an attachment-only document */}
@@ -880,6 +907,22 @@ export default function DocumentDetailPage() {
 
               {/* Calculations breakdown */}
               {showCosts && <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-2.5 text-xs">
+                {(Number(activeRev?.contractYears) || 1) > 1 && (
+                  <>
+                    <div className="flex justify-between py-1 border-b border-slate-100">
+                      <span className="text-slate-600">รวมราคา 1 ปี:</span>
+                      <span className="font-mono font-bold text-slate-800">
+                        ฿{(Math.round(((Number(activeRev?.subtotal) || 0) / Number(activeRev?.contractYears)) * 100) / 100).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-slate-100 bg-amber-50/70 px-1.5 rounded">
+                      <span className="text-amber-900 font-semibold">รวมเงิน {activeRev.contractYears} ปี:</span>
+                      <span className="font-mono font-bold text-amber-900">
+                        ฿{activeRev?.subtotal?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between py-1 border-b border-slate-100">
                   <span className="text-slate-600">ค่าใช้จ่ายทั้งหมด (Subtotal):</span>
                   <span className="font-mono font-bold text-slate-800">
@@ -1018,6 +1061,7 @@ export default function DocumentDetailPage() {
                   </p>
                 </div>
 
+                {canEditDocument && (
                 <div className="flex items-center gap-2">
                   <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
                     <Upload className="w-3.5 h-3.5" />
@@ -1045,38 +1089,57 @@ export default function DocumentDetailPage() {
                     </button>
                   )}
                 </div>
+                )}
               </div>
 
-              {parseSitePhotos(activeRev?.sitePhotoUrl).length > 0 ? (
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+              {parseSitePhotoSections(activeRev?.sitePhotoUrl).length > 0 ? (
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
                   <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
                     <span>ภาพถ่ายหน้างานทั้งหมด ({parseSitePhotos(activeRev?.sitePhotoUrl).length} รูป)</span>
                     <span className="text-[11px] text-slate-400">คลิกที่รูปเพื่อเปิดดูรูปใหญ่</span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                    {parseSitePhotos(activeRev?.sitePhotoUrl).map((photoUrl, pIdx) => (
-                      <div key={pIdx} className="relative group bg-white p-2 rounded-xl border border-slate-200 shadow-2xs hover:shadow-md transition">
-                        <a href={photoUrl} target="_blank" rel="noreferrer" className="block w-full h-36 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
-                          <img
-                            src={photoUrl}
-                            alt={`รูปภาพประกอบ ${pIdx + 1}`}
-                            className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
-                          />
-                        </a>
-                        <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600 px-0.5">
-                          <span className="font-semibold text-slate-700">รูปที่ {pIdx + 1}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveSpecificPhoto(pIdx)}
-                            className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                            title="ลบรูปนี้"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                  {(() => {
+                    let globalIdx = 0;
+                    const sections = parseSitePhotoSections(activeRev?.sitePhotoUrl);
+                    return sections.map((sec, sIdx) => (
+                      <div key={sIdx} className="space-y-2">
+                        {sec.title && (
+                          <div className="text-xs font-bold text-slate-800 bg-white px-3 py-1.5 rounded-lg border border-slate-200 inline-block">
+                            {sec.title}
+                          </div>
+                        )}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                          {sec.photos.map((photoUrl, localIdx) => {
+                            const flatIdx = globalIdx++;
+                            return (
+                              <div key={flatIdx} className="relative group bg-white p-2 rounded-xl border border-slate-200 shadow-2xs hover:shadow-md transition">
+                                <a href={photoUrl} target="_blank" rel="noreferrer" className="block w-full h-36 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
+                                  <img
+                                    src={photoUrl}
+                                    alt={`รูปภาพประกอบ ${flatIdx + 1}`}
+                                    className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
+                                  />
+                                </a>
+                                <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600 px-0.5">
+                                  <span className="font-semibold text-slate-700">รูปที่ {localIdx + 1}</span>
+                                  {canEditDocument && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveSpecificPhoto(flatIdx)}
+                                      className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                                      title="ลบรูปนี้"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
-                    ))}
-                  </div>
+                    ));
+                  })()}
                 </div>
               ) : (
                 <div className="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center bg-slate-50/50">
@@ -1087,6 +1150,7 @@ export default function DocumentDetailPage() {
                   <p className="text-[11px] text-slate-400 mt-0.5 mb-3">
                     สามารถใส่รูปภาพหน้างาน อุปกรณ์ หรือรูปสถานที่ปฏิบัติงานเพื่อแนบท้ายใบเสนอราคาได้
                   </p>
+                  {canEditDocument && (
                   <label className="cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
                     <Upload className="w-3.5 h-3.5" />
                     <span>{uploadingPhoto ? 'กำลังอัปโหลด...' : 'คลิกเพื่อเลือกไฟล์รูปภาพจากเครื่อง'}</span>
@@ -1098,6 +1162,7 @@ export default function DocumentDetailPage() {
                       className="hidden"
                     />
                   </label>
+                  )}
                 </div>
               )}
             </div>
@@ -1182,13 +1247,17 @@ export default function DocumentDetailPage() {
                         minute: '2-digit',
                       })}
                     </div>
-                    <div>
-                      ส่วนลด:{' '}
-                      {rev.discountAmount > 0
-                        ? `฿${rev.discountAmount?.toLocaleString('th-TH')}`
-                        : 'ไม่มี'}
-                    </div>
-                    <div>VAT: {rev.vatRate}%</div>
+                    {showCosts && (
+                      <>
+                        <div>
+                          ส่วนลด:{' '}
+                          {rev.discountAmount > 0
+                            ? `฿${rev.discountAmount?.toLocaleString('th-TH')}`
+                            : 'ไม่มี'}
+                        </div>
+                        <div>VAT: {rev.vatRate}%</div>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}

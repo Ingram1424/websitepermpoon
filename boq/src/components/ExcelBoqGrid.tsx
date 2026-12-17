@@ -15,6 +15,8 @@ import {
   Download,
   Calculator,
   Check,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 
 export interface ExcelBoqRow {
@@ -104,10 +106,54 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
     rowIndex: number;
   } | null>(null);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+  const [undoCount, setUndoCount] = useState(0);
+  const [redoCount, setRedoCount] = useState(0);
+
+  const undoStackRef = useRef<ExcelBoqRow[][]>([]);
+  const redoStackRef = useRef<ExcelBoqRow[][]>([]);
+  const lastUndoPushAtRef = useRef<number>(0);
 
   const cellRefs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({});
   const isDraggingRef = useRef(false);
   const skipFocusCollapseRef = useRef(false);
+
+  const commitRows = (next: ExcelBoqRow[], coalesceMs = 0) => {
+    const now = Date.now();
+    const shouldPush =
+      coalesceMs === 0 ||
+      undoStackRef.current.length === 0 ||
+      now - lastUndoPushAtRef.current > coalesceMs;
+    if (shouldPush) {
+      undoStackRef.current = [...undoStackRef.current.slice(-39), rows];
+      lastUndoPushAtRef.current = now;
+      setUndoCount(undoStackRef.current.length);
+    }
+    if (redoStackRef.current.length > 0) {
+      redoStackRef.current = [];
+      setRedoCount(0);
+    }
+    onChange(next);
+  };
+
+  const handleUndo = () => {
+    if (undoStackRef.current.length === 0) return;
+    const prev = undoStackRef.current[undoStackRef.current.length - 1];
+    undoStackRef.current = undoStackRef.current.slice(0, -1);
+    redoStackRef.current = [...redoStackRef.current.slice(-39), rows];
+    setUndoCount(undoStackRef.current.length);
+    setRedoCount(redoStackRef.current.length);
+    onChange(prev);
+  };
+
+  const handleRedo = () => {
+    if (redoStackRef.current.length === 0) return;
+    const next = redoStackRef.current[redoStackRef.current.length - 1];
+    redoStackRef.current = redoStackRef.current.slice(0, -1);
+    undoStackRef.current = [...undoStackRef.current.slice(-39), rows];
+    setUndoCount(undoStackRef.current.length);
+    setRedoCount(redoStackRef.current.length);
+    onChange(next);
+  };
 
   // Compute category numbers (1, 2, 3...) and calculated amounts per row
   const computedRows = useMemo(() => {
@@ -345,13 +391,13 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
     }
     const next = [...rows];
     next[rowIndex] = { ...next[rowIndex], [key]: sanitizedValue };
-    onChange(next);
+    commitRows(next, 600);
   };
 
   const insertRowAt = (index: number, rowType: 'category' | 'item') => {
     const next = [...rows];
     next.splice(index, 0, createEmptyExcelRow(rowType));
-    onChange(next);
+    commitRows(next);
     requestAnimationFrame(() => focusCell(index, 1));
   };
 
@@ -364,17 +410,17 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
     };
     const next = [...rows];
     next.splice(index + 1, 0, copy);
-    onChange(next);
+    commitRows(next);
     requestAnimationFrame(() => focusCell(index + 1, activeCell.col));
   };
 
   const removeRowAt = (index: number) => {
     if (rows.length <= 1) {
-      onChange([createEmptyExcelRow('category')]);
+      commitRows([createEmptyExcelRow('category')]);
       return;
     }
     const next = rows.filter((_, i) => i !== index);
-    onChange(next);
+    commitRows(next);
     focusCell(Math.min(index, next.length - 1), activeCell.col);
   };
 
@@ -384,7 +430,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
     const next = [...rows];
     const [moved] = next.splice(index, 1);
     next.splice(target, 0, moved);
-    onChange(next);
+    commitRows(next);
     focusCell(target, activeCell.col);
   };
 
@@ -411,7 +457,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
       unit: nextType === 'item' && !cur.unit ? 'JOB' : cur.unit,
       quantity: nextType === 'item' && !cur.quantity ? '1' : cur.quantity,
     };
-    onChange(next);
+    commitRows(next);
   };
 
   // Excel-style multi-cell paste (supports TSV copied from Excel / Google Sheets)
@@ -492,7 +538,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
       next[targetRowIdx] = rowObj;
     });
 
-    onChange(next);
+    commitRows(next);
     setPasteNotice(`วางข้อมูลจาก Excel สำเร็จ ${lines.length} แถว!`);
     setTimeout(() => setPasteNotice(null), 3000);
   };
@@ -503,6 +549,22 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
     rowIndex: number,
     colIndex: number
   ) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const lowerKey = e.key.toLowerCase();
+      if (lowerKey === 'z' && !e.shiftKey) {
+        if (undoStackRef.current.length > 0) {
+          e.preventDefault();
+          handleUndo();
+          return;
+        }
+      } else if (lowerKey === 'y' || (lowerKey === 'z' && e.shiftKey)) {
+        if (redoStackRef.current.length > 0) {
+          e.preventDefault();
+          handleRedo();
+          return;
+        }
+      }
+    }
     const colDef = COLUMNS[colIndex];
     const el = e.currentTarget;
     const selStart = el.selectionStart ?? 0;
@@ -731,6 +793,29 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
+
+          <div className="h-5 w-px bg-slate-300 mx-0.5" />
+
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={undoCount === 0}
+            title="ย้อนกลับ (Ctrl+Z)"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium border border-slate-300 disabled:opacity-40 transition"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>ย้อนกลับ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={redoCount === 0}
+            title="ทำซ้ำ (Ctrl+Y)"
+            className="p-1.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 transition"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
@@ -796,6 +881,23 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
       </div>
 
       {/* Spreadsheet Grid */}
+      <datalist id="boq-unit-presets">
+        <option value="ตร.ม." />
+        <option value="ตร.ว." />
+        <option value="ม." />
+        <option value="บาน" />
+        <option value="จุด" />
+        <option value="ชุด" />
+        <option value="เครื่อง" />
+        <option value="ตัว" />
+        <option value="อัน" />
+        <option value="กก." />
+        <option value="ถัง" />
+        <option value="วัน" />
+        <option value="เดือน" />
+        <option value="JOB" />
+        <option value="เหมา" />
+      </datalist>
       <div className={`overflow-x-auto always-scrollbar ${isDragging ? 'select-none' : ''}`}>
         <table className="w-full border-collapse text-xs table-fixed min-w-[960px]">
           <colgroup>
@@ -1025,6 +1127,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                         cellRefs.current[`${rIdx}-2`] = el;
                       }}
                       type="text"
+                      list="boq-unit-presets"
                       value={row.unit}
                       onFocus={() => handleCellFocus(rIdx, 2)}
                       onChange={(e) => updateRowField(rIdx, 'unit', e.target.value)}

@@ -5,9 +5,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { calculateDocumentTotals } from '@/lib/calculations';
-import { serializeSitePhotos } from '@/lib/photoUtils';
+import {
+  serializeSitePhotoSections,
+  type SitePhotoSection,
+} from '@/lib/photoUtils';
 import { AttachmentItem } from '@/lib/attachmentUtils';
 import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
+import { ThaiDateInput } from '@/components/ThaiDateInput';
+import { SitePhotoSectionsEditor } from '@/components/SitePhotoSectionsEditor';
 import {
   FileText,
   Plus,
@@ -31,13 +36,17 @@ import {
   FileDown,
   ExternalLink,
   Coins,
+  History,
+  BookmarkPlus,
+  RotateCcw,
 } from 'lucide-react';
 import Link from 'next/link';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
 import { ExcelImportModal } from '@/components/ExcelImportModal';
 import { ExcelBoqGrid, ExcelBoqRow, createEmptyExcelRow } from '@/components/ExcelBoqGrid';
 import { categoriesToExcelRows, excelRowsToCategories } from '@/lib/excelBoqMapper';
-import { canManageDocuments } from '@/lib/roles';
+import type { ParsedXlsxCategory, ParsedXlsxMetadata } from '@/lib/xlsxReader';
+import { canManageDocuments, canManageProjects } from '@/lib/roles';
 
 interface BoqItemInput {
   id?: string;
@@ -152,8 +161,7 @@ function NewDocumentForm() {
   const [attnName, setAttnName] = useState('ผู้จัดการฝ่ายวิศวกรรม');
   const [contactPerson, setContactPerson] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [sitePhotos, setSitePhotos] = useState<string[]>([]);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoSections, setPhotoSections] = useState<SitePhotoSection[]>([]);
 
   // File Attachments State (up to 20 files, max 4 MB each)
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
@@ -164,56 +172,30 @@ function NewDocumentForm() {
   // Excel Import Modal State
   const [showExcelModal, setShowExcelModal] = useState(false);
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
+  // Quick Add Customer Modal State
+  const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newCustomerTaxId, setNewCustomerTaxId] = useState('');
+  const [newCustomerPhone, setNewCustomerPhone] = useState('');
+  const [newCustomerAddress, setNewCustomerAddress] = useState('');
+  const [savingCustomer, setSavingCustomer] = useState(false);
 
-    for (const file of files) {
-      if (file.size > 4 * 1024 * 1024) {
-        alert(`ไฟล์รูปภาพ "${file.name}" มีขนาดเกิน 4 MB กรุณาเลือกรูปภาพขนาดไม่เกิน 4 MB`);
-        e.target.value = '';
-        return;
-      }
-    }
+  // Clone from Existing Document Modal State
+  const [showCloneDocModal, setShowCloneDocModal] = useState(false);
+  const [existingDocs, setExistingDocs] = useState<any[]>([]);
+  const [loadingExistingDocs, setLoadingExistingDocs] = useState(false);
+  const [cloneDocSearch, setCloneDocSearch] = useState('');
 
-    setUploadingPhoto(true);
-    try {
-      const uploadedUrls: string[] = [];
-      for (const file of files) {
-        const formData = new FormData();
-        formData.append('file', file);
-        const res = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        });
-        if (res.status === 413) {
-          alert(`ไฟล์ "${file.name}" มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับ (ไม่เกิน 4 MB)`);
-          continue;
-        }
-        const data = await res.json();
-        if (res.ok && data.url) {
-          uploadedUrls.push(data.url);
-        } else {
-          alert(data.error || `อัปโหลดรูป "${file.name}" ไม่สำเร็จ`);
-        }
-      }
+  // Save as Template Modal State
+  const [showSaveTemplateModal, setShowSaveTemplateModal] = useState(false);
+  const [newTemplateName, setNewTemplateName] = useState('');
+  const [newTemplateCategory, setNewTemplateCategory] = useState('งานก่อสร้าง / รีโนเวท');
+  const [savingTemplate, setSavingTemplate] = useState(false);
 
-      if (uploadedUrls.length > 0) {
-        setSitePhotos((prev) => [...prev, ...uploadedUrls]);
-      } else {
-        alert('อัปโหลดรูปภาพล้มเหลว');
-      }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ');
-    } finally {
-      setUploadingPhoto(false);
-      e.target.value = '';
-    }
-  };
-
-  const removePhoto = (idxToRemove: number) => {
-    setSitePhotos((prev) => prev.filter((_, idx) => idx !== idxToRemove));
-  };
+  // Local Auto-Save Draft State
+  const DRAFT_KEY = 'permpoon_boq_new_draft_v1';
+  const [savedDraftMeta, setSavedDraftMeta] = useState<{ savedAt: string; title: string } | null>(null);
+  const [draftChecked, setDraftChecked] = useState(false);
 
   const handleUploadAttachments = async (fileList: FileList) => {
     setUploadingAttachment(true);
@@ -234,6 +216,15 @@ function NewDocumentForm() {
     setAttachments((prev) => prev.filter((_, idx) => idx !== idxToRemove));
   };
 
+  const handleSetPrimaryAttachment = (idxToPromote: number) => {
+    if (idxToPromote <= 0) return;
+    setAttachments((prev) => {
+      if (idxToPromote >= prev.length) return prev;
+      const target = prev[idxToPromote];
+      return [target, ...prev.filter((_, i) => i !== idxToPromote)];
+    });
+  };
+
   // Terms
   const [paymentTerms, setPaymentTerms] = useState('- เบิกหลังส่งมอบงาน เครดิต 30 วัน');
   const [executionDuration, setExecutionDuration] = useState('30 วัน');
@@ -246,6 +237,7 @@ function NewDocumentForm() {
   const [isVatIncluded, setIsVatIncluded] = useState(false);
   const [discountType, setDiscountType] = useState<'PERCENT' | 'AMOUNT'>('PERCENT');
   const [discountValue, setDiscountValue] = useState(0);
+  const [contractYears, setContractYears] = useState(1);
 
   // Categories & Items
   const [categories, setCategories] = useState<CategoryInput[]>([
@@ -393,6 +385,197 @@ function NewDocumentForm() {
     const l = locations.find((x) => x.id === locId);
     if (l) {
       setWorkingLocation(l.name);
+    }
+  };
+
+  // Quick Add Customer Handler
+  const handleCreateCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCustomerName.trim()) {
+      alert('กรุณากรอกชื่อลูกค้า / บริษัท');
+      return;
+    }
+    setSavingCustomer(true);
+    try {
+      const res = await fetch('/api/customers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newCustomerName.trim(),
+          taxId: newCustomerTaxId.trim() || undefined,
+          phone: newCustomerPhone.trim() || undefined,
+          address: newCustomerAddress.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.customer) {
+        setCustomers((prev) => [data.customer, ...prev]);
+        setSelectedCustomerId(data.customer.id);
+        setCustomerName(data.customer.name);
+        setCustomerAddress(data.customer.address || '');
+        setCustomerTaxId(data.customer.taxId || '');
+        setShowNewCustomerModal(false);
+        setNewCustomerName('');
+        setNewCustomerTaxId('');
+        setNewCustomerPhone('');
+        setNewCustomerAddress('');
+      } else {
+        alert(data.error || 'ไม่สามารถเพิ่มรายชื่อลูกค้าได้');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    } finally {
+      setSavingCustomer(false);
+    }
+  };
+
+  // Clone from Existing Document Handlers
+  const handleOpenCloneDocModal = async () => {
+    setShowCloneDocModal(true);
+    if (existingDocs.length > 0) return;
+    setLoadingExistingDocs(true);
+    try {
+      const res = await fetch('/api/documents');
+      const data = await res.json();
+      setExistingDocs(data.documents || []);
+    } catch {
+      alert('ไม่สามารถโหลดรายการเอกสารเดิมได้');
+    } finally {
+      setLoadingExistingDocs(false);
+    }
+  };
+
+  const handleApplyExistingDoc = async (docIdToClone: string) => {
+    try {
+      const res = await fetch(`/api/documents/${docIdToClone}`);
+      const data = await res.json();
+      const doc = data.document;
+      const rev = doc?.revisions?.[0];
+      if (!doc || !rev) {
+        alert('ไม่พบข้อมูลเอกสารที่เลือก');
+        return;
+      }
+      const cats = (rev.categories || []).map((cat: any) => ({
+        name: cat.name || 'หมวดงาน',
+        items: (cat.items || []).map((it: any, idx: number) => {
+          const q = Number(it.quantity) || 1;
+          const mp = Number(it.materialPrice) || 0;
+          const lp = Number(it.laborPrice) || 0;
+          const mAmt = Number(it.materialAmount) || Math.round(q * mp * 100) / 100;
+          const lAmt = Number(it.laborAmount) || Math.round(q * lp * 100) / 100;
+          return {
+            itemNo: idx + 1,
+            description: it.description || '',
+            specification: it.specification || '',
+            unit: it.unit || 'JOB',
+            quantity: q,
+            materialPrice: mp,
+            materialAmount: mAmt,
+            laborPrice: lp,
+            laborAmount: lAmt,
+            unitPrice: mp + lp,
+            amount: Number(it.amount) || mAmt + lAmt,
+            notes: it.notes || '',
+          };
+        }),
+      }));
+      if (cats.length > 0) {
+        setCategories(cats);
+        setExcelRows(categoriesToExcelRows(cats));
+      }
+      if (!title.trim() && doc.title) setTitle(doc.title);
+      if (!customerName.trim() && (doc.customerName || doc.customer?.name)) {
+        setCustomerName(doc.customerName || doc.customer?.name || '');
+        setCustomerAddress(doc.customerAddress || doc.customer?.address || '');
+        if (doc.customerId) setSelectedCustomerId(doc.customerId);
+      }
+      if (!workingLocation.trim() && doc.workingLocation) setWorkingLocation(doc.workingLocation);
+      if (rev.paymentTerms) setPaymentTerms(rev.paymentTerms);
+      if (rev.notes) setNotes(rev.notes);
+      if (rev.overheadRate !== undefined) setOverheadRate(Number(rev.overheadRate) || 0);
+      if (rev.vatRate !== undefined) setVatRate(Number(rev.vatRate) || 0);
+      if (rev.contractYears !== undefined) setContractYears(Math.min(99, Math.max(1, Math.floor(Number(rev.contractYears) || 1))));
+      setShowCloneDocModal(false);
+    } catch {
+      alert('ไม่สามารถดึงข้อมูลเอกสารที่เลือกได้');
+    }
+  };
+
+  // Save Current BOQ Categories as Reusable Template
+  const handleSaveAsTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTemplateName.trim()) {
+      alert('กรุณากรอกชื่อ Template');
+      return;
+    }
+    setSavingTemplate(true);
+    try {
+      const res = await fetch('/api/templates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newTemplateName.trim(),
+          category: newTemplateCategory.trim() || 'ทั่วไป',
+          description: title.trim() || `สร้างจากหน้ากรอก BOQ (${categories.length} หมวดงาน)`,
+          defaultItemsJson: JSON.stringify(categories),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.template) {
+        setTemplates((prev) => [data.template, ...prev]);
+        setShowSaveTemplateModal(false);
+        setNewTemplateName('');
+        alert(`บันทึก Template "${data.template.name}" เรียบร้อยแล้ว`);
+      } else {
+        alert(data.error || 'ไม่สามารถบันทึก Template ได้');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  // Import Structured .xlsx Workbook (Categories + Optional Header Metadata)
+  const handleImportXlsxWorkbook = (
+    importedCats: ParsedXlsxCategory[],
+    metadata: ParsedXlsxMetadata,
+    shouldApplyMeta: boolean
+  ) => {
+    const formatted: CategoryInput[] = importedCats.map((cat) => ({
+      name: cat.name,
+      items: cat.items.map((it, idx) => ({
+        itemNo: idx + 1,
+        description: it.description,
+        specification: it.specification || '',
+        unit: it.unit || 'JOB',
+        quantity: it.quantity || 1,
+        materialPrice: it.materialPrice || 0,
+        materialAmount: it.materialAmount || 0,
+        laborPrice: it.laborPrice || 0,
+        laborAmount: it.laborAmount || 0,
+        unitPrice: it.unitPrice || 0,
+        amount: it.amount || 0,
+        notes: it.notes || '',
+      })),
+    }));
+    if (formatted.length > 0) {
+      setCategories(formatted);
+      setExcelRows(categoriesToExcelRows(formatted));
+    }
+    if (shouldApplyMeta && metadata) {
+      if (metadata.title) setTitle(metadata.title);
+      if (metadata.customerName) setCustomerName(metadata.customerName);
+      if (metadata.customerAddress) setCustomerAddress(metadata.customerAddress);
+      if (metadata.workingLocation) setWorkingLocation(metadata.workingLocation);
+      if (metadata.attnName) setAttnName(metadata.attnName);
+      if (metadata.preparedBy) setPreparedBy(metadata.preparedBy);
+      if (metadata.contactPhone) setContactPhone(metadata.contactPhone);
+      if (metadata.notes) setNotes(metadata.notes);
+      if (metadata.paymentTerms) setPaymentTerms(metadata.paymentTerms);
+      if (metadata.contractYears && metadata.contractYears >= 1) {
+        setContractYears(metadata.contractYears);
+      }
     }
   };
 
@@ -677,6 +860,7 @@ function NewDocumentForm() {
     discountType,
     discountValue,
     overheadRate,
+    contractYears,
   });
 
   // Submit Handler
@@ -717,11 +901,12 @@ function NewDocumentForm() {
         attnName: attnName.trim() || null,
         contactPerson: contactPerson.trim() || null,
         contactPhone: contactPhone.trim() || null,
-        sitePhotoUrl: serializeSitePhotos(sitePhotos),
+        sitePhotoUrl: serializeSitePhotoSections(photoSections),
         attachments,
         attachmentUrl: attachments[0]?.url || null,
         attachmentName: attachments[0]?.name || null,
         attachmentSize: attachments[0]?.size ?? null,
+        contractYears: creationMode === 'attachment' ? 1 : contractYears,
         grandTotal: creationMode === 'attachment' ? (Number(attachmentGrandTotal) || 0) : undefined,
         documentDate,
         expiryDate: expiryDate || null,
@@ -757,6 +942,7 @@ function NewDocumentForm() {
 
       const data = await res.json();
       if (res.ok && data.success) {
+        try { localStorage.removeItem(DRAFT_KEY); } catch {}
         alert(`บันทึกเอกสารเรียบร้อย! ได้รับเลขที่: ${data.document.documentNumber}`);
         router.push(`/documents/${data.document.id}`);
       } else {
@@ -776,7 +962,7 @@ function NewDocumentForm() {
   const isFormDirty = Boolean(
     title.trim() ||
     isCustomDocNumber ||
-    sitePhotos.length > 0 ||
+    photoSections.some((s) => s.photos.length > 0 || s.title.trim()) ||
     attachments.length > 0 ||
     excelRows.some((r) => {
       const description = r.description.trim();
@@ -800,6 +986,112 @@ function NewDocumentForm() {
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isFormDirty, saving]);
+
+  // Check for saved local draft once on mount
+  useEffect(() => {
+    if (draftChecked) return;
+    setDraftChecked(true);
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.title || parsed.customerName || parsed.excelRows?.length > 2)) {
+          setSavedDraftMeta({
+            savedAt: parsed.savedAt || '',
+            title: parsed.title || parsed.customerName || 'แบบร่างไม่มีชื่อ',
+          });
+        }
+      }
+    } catch {}
+  }, [draftChecked]);
+
+  // Auto-save form draft (debounced)
+  useEffect(() => {
+    if (!draftChecked || !isFormDirty || saving) return;
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(
+          DRAFT_KEY,
+          JSON.stringify({
+            savedAt: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }),
+            title,
+            selectedCustomerId,
+            customerName,
+            customerAddress,
+            customerTaxId,
+            selectedProjectId,
+            workingLocation,
+            attnName,
+            contactPerson,
+            contactPhone,
+            notes,
+            paymentTerms,
+            overheadRate,
+            vatRate,
+            contractYears,
+            documentDate,
+            excelRows,
+          })
+        );
+      } catch {}
+    }, 800);
+    return () => clearTimeout(t);
+  }, [
+    draftChecked,
+    isFormDirty,
+    saving,
+    title,
+    selectedCustomerId,
+    customerName,
+    customerAddress,
+    customerTaxId,
+    selectedProjectId,
+    workingLocation,
+    attnName,
+    contactPerson,
+    contactPhone,
+    notes,
+    paymentTerms,
+    overheadRate,
+    vatRate,
+    contractYears,
+    documentDate,
+    excelRows,
+  ]);
+
+  const handleRestoreDraft = () => {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (d.title) setTitle(d.title);
+      if (d.selectedCustomerId) setSelectedCustomerId(d.selectedCustomerId);
+      if (d.customerName) setCustomerName(d.customerName);
+      if (d.customerAddress) setCustomerAddress(d.customerAddress);
+      if (d.customerTaxId) setCustomerTaxId(d.customerTaxId);
+      if (d.selectedProjectId) setSelectedProjectId(d.selectedProjectId);
+      if (d.workingLocation) setWorkingLocation(d.workingLocation);
+      if (d.attnName) setAttnName(d.attnName);
+      if (d.contactPerson) setContactPerson(d.contactPerson);
+      if (d.contactPhone) setContactPhone(d.contactPhone);
+      if (d.notes) setNotes(d.notes);
+      if (d.paymentTerms) setPaymentTerms(d.paymentTerms);
+      if (d.overheadRate !== undefined) setOverheadRate(d.overheadRate);
+      if (d.vatRate !== undefined) setVatRate(d.vatRate);
+      if (d.contractYears !== undefined) setContractYears(Math.min(99, Math.max(1, Math.floor(Number(d.contractYears) || 1))));
+      if (d.documentDate) setDocumentDate(d.documentDate);
+      if (Array.isArray(d.excelRows) && d.excelRows.length > 0) {
+        setExcelRows(d.excelRows);
+        setCategories(excelRowsToCategories(d.excelRows));
+      }
+      setSavedDraftMeta(null);
+    } catch {}
+  };
+
+  const handleDiscardDraft = () => {
+    try { localStorage.removeItem(DRAFT_KEY); } catch {}
+    setSavedDraftMeta(null);
+  };
 
   if (loading || !user || !canManageDocuments(user.role)) {
     return <div className="p-8 text-center text-slate-400">กำลังโหลด...</div>;
@@ -845,6 +1137,35 @@ function NewDocumentForm() {
       />
 
       <div className="p-6 max-w-7xl mx-auto w-full space-y-6">
+        {/* Auto-Saved Draft Restore Banner */}
+        {savedDraftMeta && (
+          <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-2xs">
+            <div className="flex items-center gap-2 text-amber-900">
+              <RotateCcw className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                พบแบบร่างที่บันทึกอัตโนมัติ: <strong>{savedDraftMeta.title}</strong>
+                {savedDraftMeta.savedAt ? ` (เวลา ${savedDraftMeta.savedAt})` : ''}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRestoreDraft}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold transition"
+              >
+                กู้คืนข้อมูลที่พิมพ์ค้างไว้
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-800 font-semibold transition"
+              >
+                ลบทิ้ง
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Document Number Banner */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
@@ -926,7 +1247,7 @@ function NewDocumentForm() {
                 <Building className="w-3.5 h-3.5 text-blue-600" />
                 ลูกค้า
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] text-slate-500">เลือกจากรายชื่อ:</span>
                 <select
                   value={selectedCustomerId}
@@ -940,6 +1261,16 @@ function NewDocumentForm() {
                     </option>
                   ))}
                 </select>
+                {canManageProjects(user.role) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewCustomerModal(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    เพิ่มลูกค้าใหม่
+                  </button>
+                )}
               </div>
             </div>
 
@@ -968,6 +1299,38 @@ function NewDocumentForm() {
                 placeholder="ที่อยู่ลูกค้า / สาขา / ที่ตั้ง..."
                 className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white focus:outline-none"
               />
+            </div>
+          </div>
+
+          {/* Project Selector */}
+          <div className="p-3.5 bg-indigo-50/50 rounded-xl border border-indigo-200/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-indigo-950">
+              <FolderKanban className="w-4 h-4 text-indigo-600" />
+              <span>ผูกกับโครงการ (Project)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedProjectId}
+                onChange={(e) => handleProjectChange(e.target.value)}
+                className="text-xs border border-indigo-200 rounded-lg px-2.5 py-1.5 bg-white font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none min-w-[220px]"
+              >
+                <option value="">-- ไม่ผูกโครงการ / กรอกเอง --</option>
+                {filteredProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.projectCode ? `[${p.projectCode}] ` : ''}{p.name}
+                  </option>
+                ))}
+              </select>
+              {canManageProjects(user.role) && (
+                <button
+                  type="button"
+                  onClick={() => setShowNewProjectModal(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  สร้างโครงการใหม่
+                </button>
+              )}
             </div>
           </div>
 
@@ -1045,26 +1408,16 @@ function NewDocumentForm() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                วันที่จัดทำเอกสาร
+                วันที่จัดทำเอกสาร (พ.ศ.)
               </label>
-              <input
-                type="date"
-                value={documentDate}
-                onChange={(e) => setDocumentDate(e.target.value)}
-                className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white"
-              />
+              <ThaiDateInput value={documentDate} onChange={setDocumentDate} />
             </div>
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                ยืนราคาถึงวันที่ (Expiry)
+                ยืนราคาถึงวันที่ (พ.ศ.)
               </label>
-              <input
-                type="date"
-                value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
-                className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white"
-              />
+              <ThaiDateInput value={expiryDate} onChange={setExpiryDate} allowEmpty />
             </div>
 
             <div>
@@ -1099,6 +1452,7 @@ function NewDocumentForm() {
             uploading={uploadingAttachment}
             onUploadFiles={handleUploadAttachments}
             onRemove={handleRemoveAttachment}
+            onSetPrimary={handleSetPrimaryAttachment}
             title="แนบไฟล์เอกสารต้นฉบับ / สัญญาเดิม (สำหรับลง BOQ เก่า)"
           />
         )}
@@ -1154,11 +1508,38 @@ function NewDocumentForm() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowExcelModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold border border-emerald-300 transition shadow-2xs"
+                onClick={handleOpenCloneDocModal}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold border border-sky-200 transition shadow-2xs"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                นำเข้าจาก Excel (คัดลอกมาวาง)
+                <History className="w-3.5 h-3.5 text-sky-600" />
+                ดึงรายการจากเอกสารเดิม
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTemplateModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold border border-indigo-200 transition shadow-2xs"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                โหลดจาก Template
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewTemplateName(title.trim() || '');
+                  setShowSaveTemplateModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold border border-amber-200 transition shadow-2xs"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5 text-amber-600" />
+                บันทึกเป็น Template
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowExcelModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-2xs"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                นำเข้าจาก Excel (.xlsx / วางข้อมูล)
               </button>
             </div>
           </div>
@@ -1286,6 +1667,36 @@ function NewDocumentForm() {
                   ฿{totals.laborTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                 </span>
               </div>
+
+              <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-600">จำนวนปี / งวด (สัญญาหลายปี):</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    step={1}
+                    value={contractYears}
+                    onChange={(e) => setContractYears(Math.min(99, Math.max(1, Math.floor(Number(e.target.value) || 1))))}
+                    className="w-16 border border-slate-300 rounded px-1.5 py-0.5 text-right font-mono text-xs bg-white"
+                  />
+                  <span className="text-slate-500">ปี</span>
+                </div>
+                <span className="font-mono text-slate-700 font-semibold">
+                  {contractYears > 1
+                    ? `1 ปี ฿${totals.annualSubtotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} × ${contractYears}`
+                    : '1 ปี (ปกติ)'}
+                </span>
+              </div>
+
+              {contractYears > 1 && (
+                <div className="flex justify-between py-1 border-b border-slate-100 bg-amber-50/70 px-1.5 rounded">
+                  <span className="text-amber-900 font-semibold">รวมเงิน {contractYears} ปี:</span>
+                  <span className="font-mono font-bold text-amber-900">
+                    ฿{totals.subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-600 font-semibold">ค่าใช้จ่ายทั้งหมด (Subtotal):</span>
@@ -1431,13 +1842,8 @@ function NewDocumentForm() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่ตกลงรับราคา</label>
-                <input
-                  type="date"
-                  value={clientSignedDate}
-                  onChange={(e) => setClientSignedDate(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white font-mono focus:outline-none"
-                />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่ตกลงรับราคา (พ.ศ.)</label>
+                <ThaiDateInput value={clientSignedDate} onChange={setClientSignedDate} allowEmpty />
               </div>
 
               <div>
@@ -1543,13 +1949,8 @@ function NewDocumentForm() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่เสนอราคา</label>
-                <input
-                  type="date"
-                  value={preparedDate}
-                  onChange={(e) => setPreparedDate(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white font-mono focus:outline-none"
-                />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่เสนอราคา (พ.ศ.)</label>
+                <ThaiDateInput value={preparedDate} onChange={setPreparedDate} allowEmpty />
               </div>
 
               <div>
@@ -1655,13 +2056,8 @@ function NewDocumentForm() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่อนุมัติ</label>
-                <input
-                  type="date"
-                  value={approvedDate}
-                  onChange={(e) => setApprovedDate(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white font-mono focus:outline-none"
-                />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่อนุมัติ (พ.ศ.)</label>
+                <ThaiDateInput value={approvedDate} onChange={setApprovedDate} allowEmpty />
               </div>
 
               <div>
@@ -1748,76 +2144,8 @@ function NewDocumentForm() {
             </div>
           </div>
 
-          {/* Photo attachment section */}
-          <div className="pt-4 border-t border-slate-100">
-            <h4 className="font-bold text-xs text-slate-800 uppercase tracking-wider mb-2 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Camera className="w-3.5 h-3.5 text-blue-600" />
-                รูปภาพประกอบหน้างาน / อุปกรณ์ (แนบได้หลายรูป)
-              </span>
-              {sitePhotos.length > 0 && (
-                <span className="text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-                  แนบแล้ว {sitePhotos.length} รูป
-                </span>
-              )}
-            </h4>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
-                <Upload className="w-3.5 h-3.5" />
-                <span>{uploadingPhoto ? 'กำลังอัปโหลด...' : '+ เลือกรูปภาพจากเครื่อง (เลือกได้หลายรูป)'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  disabled={uploadingPhoto}
-                  onChange={handlePhotoUpload}
-                  className="hidden"
-                />
-              </label>
-
-              {sitePhotos.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSitePhotos([])}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-semibold transition"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>ลบรูปทั้งหมด</span>
-                </button>
-              )}
-
-              <span className="text-[11px] text-slate-400">
-                รองรับไฟล์ JPG, PNG, WebP แนบได้หลายรูปพร้อมกัน (ขนาดไฟล์ละไม่เกิน 4 MB) เพื่อแสดงในใบเสนอราคาและเอกสารแนบ
-              </span>
-            </div>
-
-            {sitePhotos.length > 0 && (
-              <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                {sitePhotos.map((url, idx) => (
-                  <div key={idx} className="relative group bg-slate-50 p-2 rounded-xl border border-slate-200 shadow-2xs hover:shadow-sm transition">
-                    <div className="w-full h-28 rounded-lg overflow-hidden bg-white border border-slate-200 flex items-center justify-center">
-                      <img
-                        src={url}
-                        alt={`รูปภาพประกอบ ${idx + 1}`}
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-600 px-0.5">
-                      <span className="font-semibold text-slate-700">รูปที่ {idx + 1}</span>
-                      <button
-                        type="button"
-                        onClick={() => removePhoto(idx)}
-                        className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                        title="ลบรูปนี้"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Grouped Site Photos Section with automatic >4MB image compression */}
+          <SitePhotoSectionsEditor sections={photoSections} onChange={setPhotoSections} />
         </div>
 
         <ReferenceAttachmentsCard
@@ -1826,6 +2154,7 @@ function NewDocumentForm() {
           uploading={uploadingAttachment}
           onUploadFiles={handleUploadAttachments}
           onRemove={handleRemoveAttachment}
+          onSetPrimary={handleSetPrimaryAttachment}
         />
         </>
         )}
@@ -2087,11 +2416,241 @@ function NewDocumentForm() {
         onSave={signModalConfig.onSave}
       />
 
+      {/* Quick Add Customer Modal */}
+      {showNewCustomerModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+                <Building className="w-4 h-4 text-blue-600" />
+                เพิ่มรายชื่อลูกค้าใหม่ (บันทึกลงระบบทันที)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowNewCustomerModal(false)}
+                className="p-1 rounded text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateCustomer} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  ชื่อลูกค้า / บริษัท <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newCustomerName}
+                  onChange={(e) => setNewCustomerName(e.target.value)}
+                  placeholder="เช่น บริษัท โรงพยาบาลพญาไท 2 จำกัด"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  autoFocus
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">เลขประจำตัวผู้เสียภาษี</label>
+                  <input
+                    type="text"
+                    value={newCustomerTaxId}
+                    onChange={(e) => setNewCustomerTaxId(e.target.value)}
+                    placeholder="13 หลัก (ถ้ามี)"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">เบอร์โทรศัพท์</label>
+                  <input
+                    type="text"
+                    value={newCustomerPhone}
+                    onChange={(e) => setNewCustomerPhone(e.target.value)}
+                    placeholder="02-xxx-xxxx"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">ที่อยู่</label>
+                <textarea
+                  rows={2}
+                  value={newCustomerAddress}
+                  onChange={(e) => setNewCustomerAddress(e.target.value)}
+                  placeholder="เลขที่ ถนน แขวง เขต จังหวัด รหัสไปรษณีย์"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewCustomerModal(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCustomer}
+                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 font-semibold text-white shadow-xs disabled:opacity-50"
+                >
+                  {savingCustomer ? 'กำลังบันทึก...' : 'บันทึกและเลือกลูกค้านี้'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Clone from Existing Document Modal */}
+      {showCloneDocModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full p-6 border border-slate-200 max-h-[85vh] flex flex-col space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                <History className="w-4 h-4 text-sky-600" />
+                ดึงรายการ BOQ จากเอกสารเดิมในระบบ
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCloneDocModal(false)}
+                className="p-1 rounded text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input
+              type="text"
+              value={cloneDocSearch}
+              onChange={(e) => setCloneDocSearch(e.target.value)}
+              placeholder="ค้นหาเลขที่เอกสาร, ชื่องาน หรือชื่อลูกค้า..."
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-sky-500 focus:outline-none"
+            />
+            <div className="flex-1 overflow-y-auto space-y-2">
+              {loadingExistingDocs ? (
+                <div className="text-center py-8 text-xs text-slate-400">กำลังโหลดรายการเอกสาร...</div>
+              ) : existingDocs.filter((d) => {
+                  const q = cloneDocSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    (d.documentNumber || '').toLowerCase().includes(q) ||
+                    (d.title || '').toLowerCase().includes(q) ||
+                    (d.customerName || d.customer?.name || '').toLowerCase().includes(q)
+                  );
+                }).length === 0 ? (
+                <div className="text-center py-8 text-xs text-slate-400">ไม่พบเอกสารที่ตรงกับคำค้นหา</div>
+              ) : (
+                existingDocs
+                  .filter((d) => {
+                    const q = cloneDocSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (d.documentNumber || '').toLowerCase().includes(q) ||
+                      (d.title || '').toLowerCase().includes(q) ||
+                      (d.customerName || d.customer?.name || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 30)
+                  .map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="p-3 rounded-lg border border-slate-200 hover:border-sky-400 hover:bg-sky-50/40 transition flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-mono font-bold text-blue-900">{doc.documentNumber}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                            {doc.documentType}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-xs text-slate-900 truncate mt-0.5">{doc.title}</div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          {doc.customerName || doc.customer?.name || '-'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyExistingDoc(doc.id)}
+                        className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shrink-0"
+                      >
+                        ดึงรายการนี้
+                      </button>
+                    </div>
+                  ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Save Current Items as Template Modal */}
+      {showSaveTemplateModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
+                <BookmarkPlus className="w-4 h-4 text-amber-600" />
+                บันทึกรายการปัจจุบันเป็น Template ใช้งานซ้ำ
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowSaveTemplateModal(false)}
+                className="p-1 rounded text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAsTemplate} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  ชื่อ Template <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newTemplateName}
+                  onChange={(e) => setNewTemplateName(e.target.value)}
+                  placeholder="เช่น ชุดงานทาสีภายนอกอาคารมาตรฐาน"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">หมวดหมู่ Template</label>
+                <input
+                  type="text"
+                  value={newTemplateCategory}
+                  onChange={(e) => setNewTemplateCategory(e.target.value)}
+                  placeholder="เช่น งานสี / งานประตู / งานประปา"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSaveTemplateModal(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTemplate}
+                  className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 font-semibold text-white shadow-xs disabled:opacity-50"
+                >
+                  {savingTemplate ? 'กำลังบันทึก...' : 'บันทึก Template'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Excel Import Modal */}
       <ExcelImportModal
         isOpen={showExcelModal}
         onClose={() => setShowExcelModal(false)}
         onImport={handleImportExcelItems}
+        onImportWorkbook={handleImportXlsxWorkbook}
         categories={categories.map((c) => ({ name: c.name }))}
       />
     </div>

@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Printer, ArrowLeft, FileText, ExternalLink, Download } from 'lucide-react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { parseSitePhotos } from '@/lib/photoUtils';
+import { parseSitePhotoSections, paginatePhotoSections } from '@/lib/photoUtils';
 import { parseAttachments, serializeAttachments, AttachmentItem } from '@/lib/attachmentUtils';
 import { useAuth } from '@/context/AuthContext';
 import { canManageDocuments } from '@/lib/roles';
@@ -82,13 +82,10 @@ function QuotationHeaderBlock({
             printColorAdjust: 'exact',
           }}
         >
-          <div
-            className="text-[26px] font-normal tracking-normal leading-none"
-            style={{ fontFamily: 'var(--font-arimo), Arial, sans-serif' }}
-          >
+          <div className="text-[31px] font-normal tracking-normal leading-none">
             QUOTATION
           </div>
-          <div className="text-[length:var(--ps-quote-th)] font-bold mt-1.5 leading-tight">ใบเสนอราคา</div>
+          <div className="text-[22px] font-normal mt-1.5 leading-tight">ใบเสนอราคา</div>
         </div>
 
         <div className="relative w-[26mm] h-[21mm] shrink-0 flex items-center justify-center">
@@ -102,10 +99,10 @@ function QuotationHeaderBlock({
           />
         </div>
 
-        <div className="flex-1 min-w-0 text-left space-y-0.5 text-black">
-          <h1 className="text-[length:var(--ps-company-name)] font-bold leading-none">{company.companyNameTh}</h1>
-          <p className="text-[length:var(--ps-company-sub)] font-bold leading-[var(--ps-lh-head)] whitespace-pre-line">{displayAddress}</p>
-          <p className="text-[length:var(--ps-company-sub)] font-bold leading-tight">E-mail {displayEmail}</p>
+        <div className="flex-1 min-w-0 text-left space-y-1 text-black">
+          <h1 className="text-[18.5px] font-bold leading-tight">{company.companyNameTh}</h1>
+          <p className="text-[11.5px] font-bold leading-[1.38] whitespace-pre-line">{displayAddress}</p>
+          <p className="text-[11.5px] font-bold leading-tight">E-mail {displayEmail}</p>
         </div>
       </div>
 
@@ -113,8 +110,8 @@ function QuotationHeaderBlock({
       <div className="border-b border-[#595959] mt-[1.8mm] mb-[2.8mm]" />
 
       {/* Customer (Borderless Left) & Document Meta (Bordered Right) */}
-      <div className="grid grid-cols-12 gap-4 text-[length:var(--ps-body)] leading-[var(--ps-lh)] mb-[3mm]">
-        <div className="col-span-7 py-0.5 space-y-[1px]">
+      <div className="grid grid-cols-12 gap-4 text-[10.8px] mb-[3mm]">
+        <div className="col-span-7 py-0.5 space-y-[2px] leading-[1.38]">
           <div className="flex items-start gap-2">
             <span className="font-bold w-11 shrink-0">เรียน</span>
             <span className="font-bold text-black">{attnText}</span>
@@ -127,7 +124,7 @@ function QuotationHeaderBlock({
           </div>
           <div className="flex items-start gap-2">
             <span className="font-bold w-11 shrink-0">ที่อยู่</span>
-            <span className="font-bold text-black text-[length:var(--ps-addr-cust)]">
+            <span className="font-bold text-black text-[10.2px]">
               {document.customerAddress || document.customer?.address || '-'}
             </span>
           </div>
@@ -144,13 +141,13 @@ function QuotationHeaderBlock({
         </div>
 
         <div className="col-span-5 border border-black px-3 py-1.5 flex flex-col justify-between min-h-[25mm]">
-          <div className="space-y-[1px]">
+          <div className="space-y-[2px] leading-[1.35]">
             <div className="flex items-baseline gap-2">
               <span className="font-bold shrink-0 whitespace-nowrap w-[104px]">เลขที่ใบเสนอราคา :</span>
               <span className="font-bold text-black">
                 {document.documentNumber}
                 {activeRev?.revisionCode && activeRev.revisionCode !== 'Rev.00' && (
-                  <span className="ml-1 text-[length:var(--ps-sm)] font-normal text-slate-700">
+                  <span className="ml-1 text-[9.5px] font-medium text-slate-700">
                     ({activeRev.revisionCode})
                   </span>
                 )}
@@ -167,7 +164,7 @@ function QuotationHeaderBlock({
               </span>
             </div>
           </div>
-          <div className="flex items-baseline gap-6 pt-1.5">
+          <div className="flex items-baseline gap-6 pt-2">
             <span className="font-bold shrink-0">โทร.</span>
             <span className="font-normal text-black">{contactTel}</span>
           </div>
@@ -201,7 +198,7 @@ function QuotationTableHeader() {
   };
   return (
     <thead>
-      <tr className="bg-[#2F5597] text-white font-bold text-center text-[length:var(--ps-body)] leading-tight" style={headerCellStyle}>
+      <tr className="bg-[#2F5597] text-white font-bold text-center text-[10.5px]" style={headerCellStyle}>
         <th
           rowSpan={2}
           className="border border-white/60 border-l-black border-t-black p-1 bg-[#2F5597] whitespace-nowrap"
@@ -253,7 +250,7 @@ function QuotationTableHeader() {
         </th>
       </tr>
       <tr
-        className="bg-[#2F5597] text-white font-bold text-center text-[length:var(--ps-body)] leading-tight"
+        className="bg-[#2F5597] text-white font-bold text-center text-[10px]"
         style={headerCellStyle}
       >
         <th className="border border-white/60 border-b-black p-0.5 bg-[#2F5597] whitespace-nowrap" style={headerCellStyle}>
@@ -289,26 +286,6 @@ function DocumentPrintContent() {
   const [printView, setPrintView] = useState<'attachment' | 'form'>('form');
   const [selectedAttIdx, setSelectedAttIdx] = useState(0);
   const [uploadingAtt, setUploadingAtt] = useState(false);
-  const [hasAngsana, setHasAngsana] = useState(false);
-
-  useEffect(() => {
-    try {
-      const canvas = window.document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        const sample = 'บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด 0123456789 QUOTATION';
-        ctx.font = '32px "Times New Roman", serif';
-        const wSerif = ctx.measureText(sample).width;
-        ctx.font = '32px "Angsana New", "Times New Roman", serif';
-        const wAngsana = ctx.measureText(sample).width;
-        if (Math.abs(wAngsana - wSerif) > 2) {
-          setHasAngsana(true);
-        }
-      }
-    } catch {
-      // ignore fallback
-    }
-  }, []);
 
   useEffect(() => {
     Promise.all([
@@ -507,7 +484,13 @@ function DocumentPrintContent() {
     });
   });
 
-  const subtotal = totalCombined > 0 ? totalCombined : (activeRev?.subtotal || 0);
+  const contractYears = Math.min(99, Math.max(1, Math.floor(Number(activeRev?.contractYears) || 1)));
+  const annualSubtotal = totalCombined > 0
+    ? totalCombined
+    : Math.round((Number(activeRev?.subtotal || 0) / contractYears) * 100) / 100;
+  const subtotal = contractYears > 1
+    ? Math.round(annualSubtotal * contractYears * 100) / 100
+    : (totalCombined > 0 ? totalCombined : (activeRev?.subtotal || 0));
   const overheadRate = activeRev?.overheadRate !== undefined ? Number(activeRev.overheadRate) : 10.0;
   const overheadAmount = !showProfit ? 0 : activeRev?.overheadAmount !== undefined && activeRev?.overheadAmount > 0
     ? Number(activeRev.overheadAmount)
@@ -585,15 +568,24 @@ function DocumentPrintContent() {
     }
   };
 
-  const photos = parseSitePhotos(activeRev?.sitePhotoUrl);
-  const photoPages: string[][] = [];
-  for (let i = 0; i < photos.length; i += 2) {
-    photoPages.push(photos.slice(i, i + 2));
-  }
+  const handleSetPrimaryAttachment = async (idxToPromote: number) => {
+    if (idxToPromote <= 0 || idxToPromote >= attachments.length) return;
+    const target = attachments[idxToPromote];
+    const nextList = [target, ...attachments.filter((_, idx) => idx !== idxToPromote)];
+    setUploadingAtt(true);
+    try {
+      await persistAttachments(nextList);
+      setSelectedAttIdx(0);
+    } finally {
+      setUploadingAtt(false);
+    }
+  };
+
+  const photoSections = parseSitePhotoSections(activeRev?.sitePhotoUrl);
+  const photoPages = paginatePhotoSections(photoSections, 4);
 
   let effectiveItemLines = 0;
   let categoryCount = 0;
-  const charsPerLine = hasAngsana ? 74 : 56;
   (activeRev?.categories || []).forEach((cat: any) => {
     categoryCount += 1;
     const items = cat.items || [];
@@ -610,7 +602,7 @@ function DocumentPrintContent() {
             effectiveItemLines += 1;
           } else {
             splitLines.forEach((l: string) => {
-              effectiveItemLines += Math.max(1, Math.ceil(l.length / charsPerLine));
+              effectiveItemLines += Math.max(1, Math.ceil(l.length / 56));
             });
           }
         }
@@ -619,7 +611,7 @@ function DocumentPrintContent() {
             .split('\n')
             .filter(Boolean)
             .forEach((l: string) => {
-              effectiveItemLines += Math.max(1, Math.ceil(l.length / charsPerLine));
+              effectiveItemLines += Math.max(1, Math.ceil(l.length / 56));
             });
         }
       });
@@ -627,9 +619,8 @@ function DocumentPrintContent() {
   });
 
   // Calibrated spacer so Page 1 fills A4 down to ~95% height without spilling onto a blank second page
-  const lineHeightMm = hasAngsana ? 4.95 : 4.05;
-  const estimatedItemsHeightMm = effectiveItemLines * lineHeightMm + categoryCount * 1.4;
-  const targetItemsAreaMm = hasAngsana ? 130 : 131;
+  const estimatedItemsHeightMm = effectiveItemLines * 4.05 + categoryCount * 1.4;
+  const targetItemsAreaMm = contractYears > 1 ? 120 : 131;
   const spacerHeight =
     estimatedItemsHeightMm <= targetItemsAreaMm
       ? Math.max(3, Math.round(targetItemsAreaMm - estimatedItemsHeightMm))
@@ -743,10 +734,7 @@ function DocumentPrintContent() {
 
       {/* Form View (System Generated Quotation Sheet) */}
       {(!hasAttachment || printView === 'form') && (
-      <div
-        data-angsana={hasAngsana ? 'true' : 'false'}
-        className="print-sheet max-w-[210mm] mx-auto bg-white p-[5.8mm_5mm_5mm_5mm] shadow-2xl print:shadow-none print:p-[5.8mm_5mm_5mm_5mm] print:max-w-none print:w-full min-h-[296mm] flex flex-col justify-start leading-normal text-black box-border"
-      >
+      <div className="print-sheet max-w-[210mm] mx-auto bg-white p-[5.8mm_5mm_5mm_5mm] shadow-2xl print:shadow-none print:p-[5.8mm_5mm_5mm_5mm] print:max-w-none print:w-full min-h-[296mm] flex flex-col justify-start leading-normal text-black box-border">
         {/* Main Quotation Container */}
         <div className="flex-1 flex flex-col">
           <QuotationHeaderBlock
@@ -757,7 +745,7 @@ function DocumentPrintContent() {
           />
 
           {/* Block 1: Table of BOQ Items + Summary Row */}
-          <table className="w-full border-collapse border border-black text-[length:var(--ps-body)] leading-[var(--ps-lh)] mb-0 table-fixed">
+          <table className="w-full border-collapse border border-black text-[10px] mb-0 table-fixed">
             <QuotationTableColGroup />
             <QuotationTableHeader />
             <tbody>
@@ -810,11 +798,11 @@ function DocumentPrintContent() {
                           {cIdx + 1}
                         </td>
                         <td className="border-r border-black px-1.5 py-[1px]">
-                          <div className="font-bold text-black whitespace-pre-line leading-[var(--ps-lh)]">
+                          <div className="font-bold text-black whitespace-pre-line leading-[1.3]">
                             {formatDescriptionTitle(cat.name || it.description)}
                           </div>
                           {it.specification && (
-                            <div className="font-normal text-black whitespace-pre-line text-[length:var(--ps-body)] leading-[var(--ps-lh)]">
+                            <div className="font-normal text-black whitespace-pre-line text-[10px] leading-[1.3]">
                               {it.specification}
                             </div>
                           )}
@@ -865,11 +853,11 @@ function DocumentPrintContent() {
                           <tr key={sub.id} className="align-top">
                             <td className="border-x border-black px-1 py-0"></td>
                             <td className="border-r border-black px-1.5 py-0">
-                              <div className="text-black whitespace-pre-line font-normal leading-[var(--ps-lh)]">
+                              <div className="text-black whitespace-pre-line font-normal leading-[1.28]">
                                 {bulletText}
                               </div>
                               {sub.specification && (
-                                <div className="text-black whitespace-pre-line text-[length:var(--ps-body)] leading-[var(--ps-lh)]">
+                                <div className="text-black whitespace-pre-line text-[10px] leading-[1.28]">
                                   {sub.specification}
                                 </div>
                               )}
@@ -916,7 +904,7 @@ function DocumentPrintContent() {
                       <td className="border-x border-black px-1 py-[1px] text-center font-bold">
                         {cIdx + 1}
                       </td>
-                      <td className="border-r border-black px-1.5 py-[1px] font-bold text-black align-top leading-[var(--ps-lh)]">
+                      <td className="border-r border-black px-1.5 py-[1px] font-bold text-black align-top leading-[1.3]">
                         {formatDescriptionTitle(cat.name)}
                       </td>
                       <td className="border-r border-black px-1 py-[1px]"></td>
@@ -954,11 +942,11 @@ function DocumentPrintContent() {
                         <tr key={it.id} className="align-top">
                           <td className="border-x border-black px-1 py-0 text-center"></td>
                           <td className="border-r border-black px-1.5 py-0">
-                            <div className="text-black whitespace-pre-line font-normal leading-[var(--ps-lh)]">
+                            <div className="text-black whitespace-pre-line font-normal leading-[1.28]">
                               {formattedSubDesc}
                             </div>
                             {it.specification && (
-                              <div className="text-black whitespace-pre-line text-[length:var(--ps-body)] leading-[var(--ps-lh)]">
+                              <div className="text-black whitespace-pre-line text-[10px] leading-[1.28]">
                                 {it.specification}
                               </div>
                             )}
@@ -1005,7 +993,7 @@ function DocumentPrintContent() {
               </tr>
 
               {/* Summary Row for Material and Labour */}
-              <tr className="border border-black font-bold text-[length:var(--ps-sm)] leading-tight bg-white">
+              <tr className="border border-black font-bold text-[10px] bg-white">
                 <td colSpan={4} className="border border-black px-1 py-[3px] text-center font-bold">
                   สรุปหมวดค่าแรงงานและอุปกรณ์
                 </td>
@@ -1018,7 +1006,7 @@ function DocumentPrintContent() {
                   {totalLabour > 0 ? totalLabour.toLocaleString('th-TH') : '-'}
                 </td>
                 <td className="border border-black px-1 py-[3px] text-right tabular-nums font-bold">
-                  {subtotal.toLocaleString('th-TH')}
+                  {annualSubtotal.toLocaleString('th-TH')}
                 </td>
               </tr>
             </tbody>
@@ -1028,12 +1016,12 @@ function DocumentPrintContent() {
           <div className="h-[2.8mm]" />
 
           {/* Block 2: Remarks & Financial Totals Table (shares exact 9-col alignment) */}
-          <table className="w-full border-collapse border border-black text-[length:var(--ps-body)] leading-[var(--ps-lh)] mb-0 table-fixed">
+          <table className="w-full border-collapse border border-black text-[10px] mb-0 table-fixed">
             <QuotationTableColGroup />
             <tbody>
               <tr>
-                <td colSpan={4} rowSpan={showProfit ? 5 : 4} className="border border-black px-2 py-1.5 align-top">
-                  <div className="space-y-0.5 text-[length:var(--ps-body)] leading-[var(--ps-lh)]">
+                <td colSpan={4} rowSpan={(showProfit ? 5 : 4) + (contractYears > 1 ? 2 : 0)} className="border border-black px-2 py-1.5 align-top">
+                  <div className="space-y-0.5 text-[10px] leading-[1.35]">
                     <div className="font-bold">
                       หมายเหตุ : {activeRev?.notes || 'ระยะเวลาในการดำเนินงาน 30 วัน'}
                     </div>
@@ -1042,33 +1030,67 @@ function DocumentPrintContent() {
                       activeRev?.revisionReason &&
                       activeRev.revisionReason !== 'Initial Document' &&
                       activeRev.revisionReason !== 'จัดทำเอกสารฉบับเริ่มต้น' && (
-                        <div className="text-[length:var(--ps-sm)] text-slate-800 font-semibold bg-slate-100 border border-slate-300 p-1 rounded mt-1">
+                        <div className="text-[9.5px] text-slate-800 font-semibold bg-slate-100 border border-slate-300 p-1 rounded mt-1">
                           หมายเหตุ Revision ({activeRev.revisionCode}): {activeRev.revisionReason}
                         </div>
                       )}
                     <div className="font-bold pt-0.5">เงื่อนไขในการชำระเงิน</div>
-                    <div className="text-black whitespace-pre-line font-bold leading-[var(--ps-lh)]">
+                    <div className="text-black whitespace-pre-line font-bold leading-[1.35]">
                       {activeRev?.paymentTerms || '- เบิกหลังส่งมอบงาน เครดิต 30 วัน'}
                     </div>
                   </div>
                 </td>
 
-                {/* Row 1: ค่าใช้จ่ายทั้งหมด */}
-                <td colSpan={4} className="border border-black py-[2px] px-2 text-right font-bold text-[length:var(--ps-body)]">
-                  ค่าใช้จ่ายทั้งหมด
-                </td>
-                <td className="border border-black py-[2px] px-1 text-right tabular-nums font-bold text-[length:var(--ps-body)] whitespace-nowrap">
-                  {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
+                {contractYears > 1 ? (
+                  <>
+                    <td colSpan={4} className="border border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                      รวมราคา 1 ปี
+                    </td>
+                    <td className="border border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                      {annualSubtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    {/* Row 1: ค่าใช้จ่ายทั้งหมด */}
+                    <td colSpan={4} className="border border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                      ค่าใช้จ่ายทั้งหมด
+                    </td>
+                    <td className="border border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                      {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </>
+                )}
               </tr>
+
+              {contractYears > 1 && (
+                <>
+                  <tr>
+                    <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                      รวมเงิน {contractYears} ปี
+                    </td>
+                    <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                      {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                      ค่าใช้จ่ายทั้งหมด
+                    </td>
+                    <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                      {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                </>
+              )}
 
               {/* Row 2: ค่าดำเนินการและผลกำไร (Admin & Accounting) */}
               {showProfit && (
               <tr>
-                <td colSpan={4} className="border-r border-b border-black py-[2px] px-2 text-right font-bold text-[length:var(--ps-body)]">
+                <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
                   ค่าดำเนินการและผลกำไร
                 </td>
-                <td className="border-r border-b border-black py-[2px] px-1 text-right tabular-nums font-bold text-[length:var(--ps-body)] whitespace-nowrap">
+                <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
                   {overheadAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
@@ -1076,30 +1098,30 @@ function DocumentPrintContent() {
 
               {/* Row 3: ราคารวมทั้งหมด */}
               <tr>
-                <td colSpan={4} className="border-r border-b border-black py-[2px] px-2 text-right font-bold text-[length:var(--ps-body)]">
+                <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
                   ราคารวมทั้งหมด
                 </td>
-                <td className="border-r border-b border-black py-[2px] px-1 text-right tabular-nums font-bold text-[length:var(--ps-body)] whitespace-nowrap">
+                <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
                   {totalBeforeVat.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
 
               {/* Row 4: ภาษีมูลค่าเพิ่ม 7% */}
               <tr>
-                <td colSpan={4} className="border-r border-b border-black py-[2px] px-2 text-right font-bold text-[length:var(--ps-body)]">
+                <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
                   ภาษีมูลค่าเพิ่ม {vatRate}%
                 </td>
-                <td className="border-r border-b border-black py-[2px] px-1 text-right tabular-nums font-bold text-[length:var(--ps-body)] whitespace-nowrap">
+                <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
                   {vatAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
 
               {/* Row 5: รวมยอดเงินทั้งหมด */}
               <tr>
-                <td colSpan={4} className="border-r border-b border-black py-[2px] px-2 text-right font-bold text-[length:var(--ps-body)]">
+                <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
                   รวมยอดเงินทั้งหมด
                 </td>
-                <td className="border-r border-b border-black py-[2px] px-1 text-right tabular-nums font-bold text-[length:var(--ps-body)] whitespace-nowrap">
+                <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
                   {grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
               </tr>
@@ -1110,7 +1132,7 @@ function DocumentPrintContent() {
           <div className="h-[2.8mm]" />
 
           {/* Block 3: Signature Box (53% / 47% split matching Excel A46:G46 vs H48:M48) */}
-          <div className="border border-black grid grid-cols-[53%_47%] text-center text-[length:var(--ps-body)] leading-[var(--ps-lh)] bg-white">
+          <div className="border border-black grid grid-cols-[53%_47%] text-center text-[10px] bg-white">
             {/* Left Col: ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น */}
             <div className="px-4 py-1.5 border-r border-black flex flex-col justify-between min-h-[28.5mm]">
               <div className="font-bold text-black">ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น</div>
@@ -1122,17 +1144,17 @@ function DocumentPrintContent() {
                     className="h-9 object-contain mb-1"
                   />
                 ) : activeRev?.clientSignerName ? (
-                  <div className="font-bold text-black text-[length:var(--ps-body)] mb-1">
+                  <div className="font-bold text-black text-[10.5px] mb-1">
                     {activeRev.clientSignerName}
                   </div>
                 ) : null}
                 <div className="w-44 border-b border-dashed border-black mt-2.5"></div>
                 <div className="font-bold text-black mt-0.5">ผู้อนุมัติการสั่งซื้อ</div>
               </div>
-              <div className="mt-0.5 flex items-end justify-start pl-14 gap-2 text-[length:var(--ps-body)]">
+              <div className="mt-0.5 flex items-end justify-start pl-14 gap-2 text-[10px]">
                 <span className="font-bold text-black">วันที่</span>
                 {activeRev?.clientSignedDate ? (
-                  <span className="tabular-nums font-normal text-[length:var(--ps-body)]">
+                  <span className="tabular-nums font-normal text-[10px]">
                     {new Date(activeRev.clientSignedDate).toLocaleDateString('th-TH')}
                   </span>
                 ) : null}
@@ -1145,16 +1167,16 @@ function DocumentPrintContent() {
                 <img
                   src={activeRev?.approvedSignatureUrl || company.signatureUrl || '/default-signature.png'}
                   alt="Signature"
-                  className="h-[12.5mm] object-contain -mb-0.5"
+                  className="h-[12.5mm] object-contain mb-[1px]"
                   onError={(e) => {
                     (e.target as HTMLElement).style.display = 'none';
                   }}
                 />
-                <div className="font-normal text-black text-[length:var(--ps-body)]">
+                <div className="font-normal text-black text-[10.5px]">
                   {formatParenApprover(activeRev?.approvedBy, company.approverName)}
                 </div>
-                <div className="font-bold text-black text-[length:var(--ps-sm)] mt-0.5">ผู้มีอำนาจลงนาม</div>
-                <div className="font-bold text-black text-[length:var(--ps-sm)] tracking-wide">
+                <div className="font-bold text-black text-[10px] mt-0.5">ผู้มีอำนาจลงนาม</div>
+                <div className="font-bold text-black text-[9.5px] tracking-wide">
                   (AUTHORIZED SIGNATURE)
                 </div>
               </div>
@@ -1174,6 +1196,7 @@ function DocumentPrintContent() {
             uploading={uploadingAtt}
             onUploadFiles={handleUploadAttachments}
             onRemove={handleRemoveAttachment}
+            onSetPrimary={handleSetPrimaryAttachment}
             onView={(idx) => {
               setSelectedAttIdx(idx);
               setPrintView('attachment');
@@ -1183,43 +1206,56 @@ function DocumentPrintContent() {
         </div>
       )}
 
-      {/* Photo Pages: Rendered 2 photos side-by-side per page matching PP260013 Page 2 */}
+      {/* Photo Pages: Rendered grouped under section headings, up to 4 photos (2x2 left-right pairs) per A4 page */}
       {(!hasAttachment || printView === 'form') &&
-        photoPages.map((pagePhotos, pageIdx) => (
-          <div
-            key={`photo-page-${pageIdx}`}
-            data-angsana={hasAngsana ? 'true' : 'false'}
-            className="print-sheet print-break-page max-w-[210mm] mx-auto bg-white p-[5.8mm_5mm_5mm_5mm] shadow-2xl print:shadow-none print:p-[5.8mm_5mm_5mm_5mm] print:max-w-none print:w-full min-h-[296mm] flex flex-col justify-start leading-normal text-black box-border mt-6 print:mt-0"
-          >
-            <QuotationHeaderBlock
-              company={company}
-              document={document}
-              activeRev={activeRev}
-              formattedDocDate={formattedDocDate}
-            />
+        photoPages.map((photoPage, pageIdx) => {
+          const imgHeightClass = photoPage.totalPhotos <= 2 ? 'max-h-[128mm]' : 'max-h-[70mm]';
+          return (
+            <div
+              key={`photo-page-${pageIdx}`}
+              className="print-sheet print-break-page max-w-[210mm] mx-auto bg-white p-[5.8mm_5mm_5mm_5mm] shadow-2xl print:shadow-none print:p-[5.8mm_5mm_5mm_5mm] print:max-w-none print:w-full min-h-[296mm] flex flex-col justify-start leading-normal text-black box-border mt-6 print:mt-0"
+            >
+              <QuotationHeaderBlock
+                company={company}
+                document={document}
+                activeRev={activeRev}
+                formattedDocDate={formattedDocDate}
+              />
 
-            <table className="w-full border-collapse border border-black text-[length:var(--ps-body)] mb-1.5 table-fixed">
-              <QuotationTableColGroup />
-              <QuotationTableHeader />
-            </table>
+              <table className="w-full border-collapse border border-black text-[10px] mb-1.5 table-fixed">
+                <QuotationTableColGroup />
+                <QuotationTableHeader />
+              </table>
 
-            <div className="text-center font-bold text-[length:var(--ps-photo-title)] text-black mb-4">
-              รูปภาพตัวอย่างประกอบหน้างานเบื้องต้น
+              <div className="text-center font-bold text-[12.5px] text-black mb-2">
+                รูปภาพตัวอย่างประกอบหน้างานเบื้องต้น
+              </div>
+
+              <div className="space-y-3 flex-1 px-1">
+                {photoPage.sections.map((sec, sIdx) => (
+                  <div key={`sec-${pageIdx}-${sIdx}`} className="space-y-1.5">
+                    {sec.title && (
+                      <div className="font-bold text-[11px] text-black border-b border-slate-300 pb-0.5">
+                        {sec.title}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-4 items-start">
+                      {sec.photos.map((photoUrl, pIdx) => (
+                        <div key={pIdx} className="w-full flex items-center justify-center">
+                          <img
+                            src={photoUrl}
+                            alt={`${sec.title || 'ภาพถ่ายประกอบ'} ${pIdx + 1}`}
+                            className={`w-full ${imgHeightClass} object-contain`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-6 flex-1 items-start px-1">
-              {pagePhotos.map((photoUrl, pIdx) => (
-                <div key={pIdx} className="w-full flex items-center justify-center">
-                  <img
-                    src={photoUrl}
-                    alt={`ภาพถ่ายประกอบที่ ${pageIdx * 2 + pIdx + 1}`}
-                    className="w-full max-h-[128mm] object-contain"
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
+          );
+        })}
     </div>
   );
 }

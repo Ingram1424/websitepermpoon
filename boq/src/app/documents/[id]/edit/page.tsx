@@ -5,9 +5,15 @@ import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { calculateDocumentTotals } from '@/lib/calculations';
-import { parseSitePhotos, serializeSitePhotos } from '@/lib/photoUtils';
+import {
+  parseSitePhotoSections,
+  serializeSitePhotoSections,
+  type SitePhotoSection,
+} from '@/lib/photoUtils';
 import { parseAttachments, AttachmentItem } from '@/lib/attachmentUtils';
 import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
+import { ThaiDateInput } from '@/components/ThaiDateInput';
+import { SitePhotoSectionsEditor } from '@/components/SitePhotoSectionsEditor';
 import {
   FileText,
   Plus,
@@ -157,8 +163,7 @@ export default function EditDocumentPage() {
   const [attnName, setAttnName] = useState('');
   const [contactPerson, setContactPerson] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [sitePhotos, setSitePhotos] = useState<string[]>([]);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoSections, setPhotoSections] = useState<SitePhotoSection[]>([]);
   const [overheadRate, setOverheadRate] = useState(10.0);
 
   // File Attachments State (up to 20 files, max 4 MB each)
@@ -169,57 +174,6 @@ export default function EditDocumentPage() {
 
   // Excel Import Modal State
   const [showExcelModal, setShowExcelModal] = useState(false);
-
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-
-    for (const file of files) {
-      if (file.size > 4 * 1024 * 1024) {
-        alert(`ไฟล์รูปภาพ "${file.name}" มีขนาดเกิน 4 MB กรุณาเลือกรูปภาพขนาดไม่เกิน 4 MB`);
-        e.target.value = '';
-        return;
-      }
-    }
-
-    setUploadingPhoto(true);
-    try {
-      const uploadedUrls: string[] = [];
-      for (const file of files) {
-        const formData = new FormData();
-        formData.append('file', file);
-        const res = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        });
-        if (res.status === 413) {
-          alert(`ไฟล์ "${file.name}" มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับ (ไม่เกิน 4 MB)`);
-          continue;
-        }
-        const data = await res.json();
-        if (res.ok && data.url) {
-          uploadedUrls.push(data.url);
-        } else {
-          alert(data.error || `อัปโหลดรูป "${file.name}" ไม่สำเร็จ`);
-        }
-      }
-
-      if (uploadedUrls.length > 0) {
-        setSitePhotos((prev) => [...prev, ...uploadedUrls]);
-      } else {
-        alert('อัปโหลดรูปภาพล้มเหลว');
-      }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ');
-    } finally {
-      setUploadingPhoto(false);
-      e.target.value = '';
-    }
-  };
-
-  const removePhoto = (idxToRemove: number) => {
-    setSitePhotos((prev) => prev.filter((_, idx) => idx !== idxToRemove));
-  };
 
   const handleUploadAttachments = async (fileList: FileList) => {
     setUploadingAttachment(true);
@@ -240,6 +194,15 @@ export default function EditDocumentPage() {
     setAttachments((prev) => prev.filter((_, idx) => idx !== idxToRemove));
   };
 
+  const handleSetPrimaryAttachment = (idxToPromote: number) => {
+    if (idxToPromote <= 0) return;
+    setAttachments((prev) => {
+      if (idxToPromote >= prev.length) return prev;
+      const target = prev[idxToPromote];
+      return [target, ...prev.filter((_, i) => i !== idxToPromote)];
+    });
+  };
+
   // Commercial terms
   const [paymentTerms, setPaymentTerms] = useState('');
   const [executionDuration, setExecutionDuration] = useState('');
@@ -251,6 +214,7 @@ export default function EditDocumentPage() {
   const [isVatIncluded, setIsVatIncluded] = useState(false);
   const [discountType, setDiscountType] = useState<'PERCENT' | 'AMOUNT'>('PERCENT');
   const [discountValue, setDiscountValue] = useState(0);
+  const [contractYears, setContractYears] = useState(1);
 
   // Categories & Items
   const [categories, setCategories] = useState<CategoryInput[]>([]);
@@ -308,10 +272,13 @@ export default function EditDocumentPage() {
           if (rev.attnName) setAttnName(rev.attnName);
           if (rev.contactPerson) setContactPerson(rev.contactPerson);
           if (rev.contactPhone) setContactPhone(rev.contactPhone);
-          if (rev.sitePhotoUrl) setSitePhotos(parseSitePhotos(rev.sitePhotoUrl));
+          if (rev.sitePhotoUrl) setPhotoSections(parseSitePhotoSections(rev.sitePhotoUrl));
           const parsedAtts = parseAttachments(rev);
           setAttachments(parsedAtts);
           if (rev.overheadRate !== undefined) setOverheadRate(rev.overheadRate);
+          if (rev.contractYears !== undefined) {
+            setContractYears(Math.min(99, Math.max(1, Math.floor(Number(rev.contractYears) || 1))));
+          }
 
           setDocumentDate(new Date(rev.documentDate).toISOString().slice(0, 10));
           setExpiryDate(
@@ -705,6 +672,7 @@ export default function EditDocumentPage() {
     discountType,
     discountValue,
     overheadRate,
+    contractYears,
   });
 
   // Auto-Revision Save Handler: creates the next Revision and sets chosen status
@@ -777,13 +745,14 @@ export default function EditDocumentPage() {
         isVatIncluded,
         discountType,
         discountValue,
+        contractYears: creationMode === 'attachment' ? 1 : contractYears,
         categories: creationMode === 'attachment' ? [] : categories,
         attachments,
         attachmentUrl: attachments[0]?.url || null,
         attachmentName: attachments[0]?.name || null,
         attachmentSize: attachments[0]?.size ?? null,
         grandTotal: creationMode === 'attachment' ? (Number(attachmentGrandTotal) || 0) : undefined,
-        sitePhotoUrl: serializeSitePhotos(sitePhotos),
+        sitePhotoUrl: serializeSitePhotoSections(photoSections),
       };
 
       const res = await fetch(`/api/documents/${id}/revisions`, {
@@ -818,7 +787,7 @@ export default function EditDocumentPage() {
   const isFormDirty = Boolean(
     title.trim() !== (document?.title || '').trim() ||
     revisionReason.trim() ||
-    sitePhotos.length > 0 ||
+    photoSections.some((s) => s.photos.length > 0 || s.title.trim()) ||
     JSON.stringify(attachments) !== JSON.stringify(parseAttachments(document?.revisions?.[0]))
   );
 
@@ -1122,25 +1091,15 @@ export default function EditDocumentPage() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                วันที่จัดทำ
+                วันที่จัดทำ (พ.ศ.)
               </label>
-              <input
-                type="date"
-                value={documentDate}
-                onChange={(e) => setDocumentDate(e.target.value)}
-                className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs bg-white"
-              />
+              <ThaiDateInput value={documentDate} onChange={setDocumentDate} />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                ยืนราคาถึงวันที่
+                ยืนราคาถึงวันที่ (พ.ศ.)
               </label>
-              <input
-                type="date"
-                value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
-                className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs bg-white"
-              />
+              <ThaiDateInput value={expiryDate} onChange={setExpiryDate} allowEmpty />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">ผู้จัดทำ</label>
@@ -1173,6 +1132,7 @@ export default function EditDocumentPage() {
             uploading={uploadingAttachment}
             onUploadFiles={handleUploadAttachments}
             onRemove={handleRemoveAttachment}
+            onSetPrimary={handleSetPrimaryAttachment}
             title="แนบไฟล์เอกสารต้นฉบับ / สัญญาเดิม (สำหรับลง BOQ เก่า)"
           />
         )}
@@ -1356,6 +1316,36 @@ export default function EditDocumentPage() {
                 </span>
               </div>
 
+              <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-600">จำนวนปี / งวด (สัญญาหลายปี):</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    step={1}
+                    value={contractYears}
+                    onChange={(e) => setContractYears(Math.min(99, Math.max(1, Math.floor(Number(e.target.value) || 1))))}
+                    className="w-16 border border-slate-300 rounded px-1.5 py-0.5 text-right font-mono text-xs bg-white"
+                  />
+                  <span className="text-slate-500">ปี</span>
+                </div>
+                <span className="font-mono text-slate-700 font-semibold">
+                  {contractYears > 1
+                    ? `1 ปี ฿${totals.annualSubtotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} × ${contractYears}`
+                    : '1 ปี (ปกติ)'}
+                </span>
+              </div>
+
+              {contractYears > 1 && (
+                <div className="flex justify-between py-1 border-b border-slate-100 bg-amber-50/70 px-1.5 rounded">
+                  <span className="text-amber-900 font-semibold">รวมเงิน {contractYears} ปี:</span>
+                  <span className="font-mono font-bold text-amber-900">
+                    ฿{totals.subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              )}
+
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-600 font-semibold">ค่าใช้จ่ายทั้งหมด (Subtotal):</span>
                 <span className="font-mono font-bold text-slate-900">
@@ -1494,13 +1484,8 @@ export default function EditDocumentPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่ตกลงรับราคา</label>
-                <input
-                  type="date"
-                  value={clientSignedDate}
-                  onChange={(e) => setClientSignedDate(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white font-mono focus:outline-none"
-                />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่ตกลงรับราคา (พ.ศ.)</label>
+                <ThaiDateInput value={clientSignedDate} onChange={setClientSignedDate} allowEmpty />
               </div>
 
               <div>
@@ -1606,13 +1591,8 @@ export default function EditDocumentPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่เสนอราคา</label>
-                <input
-                  type="date"
-                  value={preparedDate}
-                  onChange={(e) => setPreparedDate(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white font-mono focus:outline-none"
-                />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่เสนอราคา (พ.ศ.)</label>
+                <ThaiDateInput value={preparedDate} onChange={setPreparedDate} allowEmpty />
               </div>
 
               <div>
@@ -1718,13 +1698,8 @@ export default function EditDocumentPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่อนุมัติ</label>
-                <input
-                  type="date"
-                  value={approvedDate}
-                  onChange={(e) => setApprovedDate(e.target.value)}
-                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white font-mono focus:outline-none"
-                />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่อนุมัติ (พ.ศ.)</label>
+                <ThaiDateInput value={approvedDate} onChange={setApprovedDate} allowEmpty />
               </div>
 
               <div>
@@ -1811,76 +1786,8 @@ export default function EditDocumentPage() {
             </div>
           </div>
 
-          {/* Photo attachment section */}
-          <div className="pt-4 border-t border-slate-100">
-            <h4 className="font-bold text-xs text-slate-800 uppercase tracking-wider mb-2 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Camera className="w-3.5 h-3.5 text-blue-600" />
-                รูปภาพประกอบหน้างาน / อุปกรณ์ (แนบได้หลายรูป)
-              </span>
-              {sitePhotos.length > 0 && (
-                <span className="text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-                  แนบแล้ว {sitePhotos.length} รูป
-                </span>
-              )}
-            </h4>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
-                <Upload className="w-3.5 h-3.5" />
-                <span>{uploadingPhoto ? 'กำลังอัปโหลด...' : '+ เลือกรูปภาพจากเครื่อง (เลือกได้หลายรูป)'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  disabled={uploadingPhoto}
-                  onChange={handlePhotoUpload}
-                  className="hidden"
-                />
-              </label>
-
-              {sitePhotos.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSitePhotos([])}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-semibold transition"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>ลบรูปทั้งหมด</span>
-                </button>
-              )}
-
-              <span className="text-[11px] text-slate-400">
-                รองรับไฟล์ JPG, PNG, WebP แนบได้หลายรูปพร้อมกัน (ขนาดไฟล์ละไม่เกิน 4 MB) เพื่อแสดงในใบเสนอราคาและเอกสารแนบ
-              </span>
-            </div>
-
-            {sitePhotos.length > 0 && (
-              <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                {sitePhotos.map((url, idx) => (
-                  <div key={idx} className="relative group bg-slate-50 p-2 rounded-xl border border-slate-200 shadow-2xs hover:shadow-sm transition">
-                    <div className="w-full h-28 rounded-lg overflow-hidden bg-white border border-slate-200 flex items-center justify-center">
-                      <img
-                        src={url}
-                        alt={`รูปภาพประกอบ ${idx + 1}`}
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-600 px-0.5">
-                      <span className="font-semibold text-slate-700">รูปที่ {idx + 1}</span>
-                      <button
-                        type="button"
-                        onClick={() => removePhoto(idx)}
-                        className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                        title="ลบรูปนี้"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Grouped Site Photos Section with automatic >4MB image compression */}
+          <SitePhotoSectionsEditor sections={photoSections} onChange={setPhotoSections} />
         </div>
 
         <ReferenceAttachmentsCard
@@ -1889,6 +1796,7 @@ export default function EditDocumentPage() {
           uploading={uploadingAttachment}
           onUploadFiles={handleUploadAttachments}
           onRemove={handleRemoveAttachment}
+          onSetPrimary={handleSetPrimaryAttachment}
         />
         </>
         )}

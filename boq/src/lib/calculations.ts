@@ -15,12 +15,15 @@ export interface DocumentTotalsInput {
   discountType?: 'PERCENT' | 'AMOUNT';
   discountValue?: number;
   overheadRate?: number; // % เช่น 10% ค่าดำเนินการและผลกำไร
+  contractYears?: number; // จำนวนปี/งวด สำหรับใบเสนอราคาหลายปี (ค่าเริ่มต้น 1)
 }
 
 export interface DocumentTotalsResult {
   materialTotal: number;
   laborTotal: number;
-  subtotal: number; // ค่าใช้จ่ายทั้งหมด
+  annualSubtotal: number; // รวมราคา 1 ปี (ก่อนคูณจำนวนปี)
+  contractYears: number;
+  subtotal: number; // ค่าใช้จ่ายทั้งหมด (คูณจำนวนปีแล้ว)
   discountAmount: number;
   afterDiscount: number;
   overheadRate: number;
@@ -61,6 +64,7 @@ export function calculateDocumentTotals(input: DocumentTotalsInput): DocumentTot
   const isVatIncluded = Boolean(input.isVatIncluded);
   const discountValue = Math.max(0, Number(input.discountValue) || 0);
   const overheadRate = Math.max(0, Number(input.overheadRate) || 0);
+  const contractYears = Math.min(99, Math.max(1, Math.floor(Number(input.contractYears) || 1)));
 
   let materialTotal = 0;
   let laborTotal = 0;
@@ -80,7 +84,8 @@ export function calculateDocumentTotals(input: DocumentTotalsInput): DocumentTot
 
   materialTotal = round2(materialTotal);
   laborTotal = round2(laborTotal);
-  const subtotal = round2(rawSum);
+  const annualSubtotal = round2(rawSum);
+  const subtotal = round2(annualSubtotal * contractYears);
 
   let discountAmount = 0;
   if (input.discountType === 'AMOUNT') {
@@ -120,6 +125,8 @@ export function calculateDocumentTotals(input: DocumentTotalsInput): DocumentTot
   return {
     materialTotal,
     laborTotal,
+    annualSubtotal,
+    contractYears,
     subtotal,
     discountAmount,
     afterDiscount,

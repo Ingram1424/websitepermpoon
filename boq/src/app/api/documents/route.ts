@@ -203,6 +203,7 @@ export async function POST(request: Request) {
       isVatIncluded = false,
       discountType = 'PERCENT',
       discountValue = 0,
+      contractYears = 1,
       categories = [],
     } = body;
 
@@ -303,6 +304,7 @@ export async function POST(request: Request) {
         thaiBahtText: thaiBahtText(g),
       };
     } else {
+      const activeContractYears = Math.min(99, Math.max(1, Math.floor(Number(contractYears) || 1)));
       totals = calculateDocumentTotals({
         items: allFlatItems,
         vatRate: Number(vatRate) || 0,
@@ -310,6 +312,7 @@ export async function POST(request: Request) {
         discountType: discountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
         discountValue: Number(discountValue) || 0,
         overheadRate: Number(overheadRate) || 0,
+        contractYears: activeContractYears,
       });
     }
 
@@ -370,6 +373,7 @@ export async function POST(request: Request) {
           attachmentName: normalizedAtt.attachmentName,
           attachmentSize: normalizedAtt.attachmentSize,
           attachmentsJson: normalizedAtt.attachmentsJson,
+          contractYears: Math.min(99, Math.max(1, Math.floor(Number(contractYears) || 1))),
           notes: notes || null,
           paymentTerms: paymentTerms || null,
           executionDuration: executionDuration || null,

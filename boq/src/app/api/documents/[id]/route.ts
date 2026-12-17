@@ -139,6 +139,7 @@ export async function PUT(
       isVatIncluded,
       discountType,
       discountValue,
+      contractYears,
       categories,
     } = body;
 
@@ -189,7 +190,7 @@ export async function PUT(
     const calculationCategories = categoriesProvided ? categories : targetRevision?.categories ?? [];
     const hasFinancialChanges =
       categoriesProvided ||
-      ['grandTotal', 'vatRate', 'isVatIncluded', 'discountType', 'discountValue', 'overheadRate']
+      ['grandTotal', 'vatRate', 'isVatIncluded', 'discountType', 'discountValue', 'overheadRate', 'contractYears']
         .some((key) => body[key] !== undefined);
     const effectiveVatRate = vatRate !== undefined ? Number(vatRate) : targetRevision?.vatRate ?? 7;
     const effectiveIsVatIncluded = isVatIncluded !== undefined ? Boolean(isVatIncluded) : targetRevision?.isVatIncluded ?? false;
@@ -198,6 +199,10 @@ export async function PUT(
       ? Number(discountValue)
       : targetRevision?.discountValue ?? 0;
     const effectiveOverheadRate = overheadRate !== undefined ? Number(overheadRate) : targetRevision?.overheadRate ?? 10;
+    const effectiveContractYears = Math.min(
+      99,
+      Math.max(1, Math.floor(Number(contractYears !== undefined ? contractYears : (targetRevision?.contractYears ?? 1)) || 1))
+    );
 
     // Validate discounts and items
     if (!Number.isFinite(numDiscountValue) || numDiscountValue < 0) {
@@ -260,6 +265,7 @@ export async function PUT(
         discountType: effectiveDiscountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
         discountValue: numDiscountValue,
         overheadRate: effectiveOverheadRate,
+        contractYears: effectiveContractYears,
       });
     }
 
@@ -372,6 +378,7 @@ export async function PUT(
               discountType: effectiveDiscountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
               discountValue: numDiscountValue,
               overheadRate: effectiveOverheadRate,
+              contractYears: effectiveContractYears,
               overheadAmount: totals.overheadAmount,
               subtotal: totals.subtotal,
               discountAmount: totals.discountAmount,

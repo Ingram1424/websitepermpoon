@@ -13,6 +13,7 @@ import {
   ExternalLink,
   X,
   ShieldAlert,
+  Star,
 } from 'lucide-react';
 import {
   AttachmentItem,
@@ -22,6 +23,7 @@ import {
   getAttachmentKind,
   sanitizeAttachmentUrl,
 } from '@/lib/attachmentUtils';
+import { compressImageIfNeeded } from '@/lib/imageCompress';
 
 const ACCEPTED_ATTACHMENT_TYPES = '.pdf,.xlsx,.xls,.csv,.doc,.docx,.png,.jpg,.jpeg,.webp';
 
@@ -43,11 +45,12 @@ export async function uploadAttachmentFiles(
     errors.push(`แนบได้สูงสุด ${MAX_ATTACHMENTS} ไฟล์ต่อฉบับ (อัปโหลดได้อีก ${remaining} ไฟล์)`);
   }
 
-  for (const file of files.slice(0, remaining)) {
-    if (file.size <= 0) {
-      errors.push(`ไฟล์ "${file.name}" ว่างเปล่า ไม่สามารถอัปโหลดได้`);
+  for (const rawFile of files.slice(0, remaining)) {
+    if (rawFile.size <= 0) {
+      errors.push(`ไฟล์ "${rawFile.name}" ว่างเปล่า ไม่สามารถอัปโหลดได้`);
       continue;
     }
+    const { file } = await compressImageIfNeeded(rawFile);
     if (file.size > MAX_ATTACHMENT_BYTES) {
       errors.push(`ไฟล์ "${file.name}" มีขนาดเกิน 4 MB`);
       continue;
@@ -225,9 +228,10 @@ export function ReferenceAttachmentsCard({
   uploading = false,
   onUploadFiles,
   onRemove,
+  onSetPrimary,
   onView,
   title = 'เอกสารแนบอ้างอิง',
-  subtitle = 'รองรับ PDF, Excel, Word, CSV และรูปภาพ (สูงสุด 20 ไฟล์ต่อฉบับ · ไฟล์ละไม่เกิน 4 MB)',
+  subtitle = 'รองรับ PDF, Excel, Word, CSV และรูปภาพ (สูงสุด 20 ไฟล์ต่อฉบับ · ย่อรูปเกิน 4 MB อัตโนมัติ)',
   className = '',
 }: {
   attachments: AttachmentItem[];
@@ -235,6 +239,7 @@ export function ReferenceAttachmentsCard({
   uploading?: boolean;
   onUploadFiles?: (files: FileList) => void;
   onRemove?: (index: number) => void;
+  onSetPrimary?: (index: number) => void;
   onView?: (index: number) => void;
   title?: string;
   subtitle?: string;
@@ -318,7 +323,15 @@ export function ReferenceAttachmentsCard({
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <AttachmentThumbnail item={att} />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-slate-900 truncate">{att.name}</div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-bold text-slate-900 truncate">{att.name}</span>
+                        {idx === 0 && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold shrink-0">
+                            <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-600" />
+                            ไฟล์หลัก
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
                         <span>ไฟล์ที่ {idx + 1}</span>
                         {sizeStr && (
@@ -332,6 +345,19 @@ export function ReferenceAttachmentsCard({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {canEdit && onSetPrimary && idx > 0 && (
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => onSetPrimary(idx)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold transition disabled:opacity-50"
+                        title="ตั้งเป็นไฟล์หลัก (แสดงเป็นไฟล์แรก)"
+                      >
+                        <Star className="w-3.5 h-3.5 text-amber-600" />
+                        <span>ตั้งเป็นไฟล์หลัก</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => handleOpen(idx)}

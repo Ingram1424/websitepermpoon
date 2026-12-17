@@ -98,6 +98,7 @@ export async function POST(
       attachmentUrl,
       attachmentName,
       attachmentSize,
+      contractYears,
       grandTotal,
     } = body;
 
@@ -217,6 +218,10 @@ export async function POST(
     const activeDiscountType = discountType || baseRevision.discountType;
     const activeDiscountValue = discountValue !== undefined ? Number(discountValue) : baseRevision.discountValue;
     const activeOverheadRate = overheadRate !== undefined ? Number(overheadRate) : (baseRevision.overheadRate || 10.0);
+    const activeContractYears = Math.min(
+      99,
+      Math.max(1, Math.floor(Number(contractYears !== undefined ? contractYears : (baseRevision.contractYears ?? 1)) || 1))
+    );
 
     const totals = calculateDocumentTotals({
       items: flatItems,
@@ -225,6 +230,7 @@ export async function POST(
       discountType: activeDiscountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
       discountValue: activeDiscountValue,
       overheadRate: activeOverheadRate,
+      contractYears: activeContractYears,
     });
 
     const isOverrideGrandTotal = categoriesToSave.length === 0 && grandTotal !== undefined;
@@ -283,6 +289,7 @@ export async function POST(
           attachmentName: normalizedAtt.attachmentName,
           attachmentSize: normalizedAtt.attachmentSize,
           attachmentsJson: normalizedAtt.attachmentsJson,
+          contractYears: activeContractYears,
           vatRate: activeVatRate,
           isVatIncluded: activeIsVatIncluded,
           discountType: activeDiscountType,

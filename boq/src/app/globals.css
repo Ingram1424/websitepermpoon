@@ -46,13 +46,50 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Keep A4 document preview calibrated with looped Thai document font matching PDF sample */
+/* Angsana New local font scaled to match Sarabun/Arial em-metrics (Excel 75% scale parity) */
+@font-face {
+  font-family: 'PermpoonExcelPrint';
+  src: local('Angsana New'), local('AngsanaNew');
+  font-weight: 400;
+  font-style: normal;
+  size-adjust: 158%;
+}
+
+@font-face {
+  font-family: 'PermpoonExcelPrint';
+  src: local('Angsana New'), local('AngsanaNew');
+  font-weight: 500;
+  font-style: normal;
+  size-adjust: 158%;
+}
+
+@font-face {
+  font-family: 'PermpoonExcelPrint';
+  src: local('Angsana New Bold'), local('AngsanaNew-Bold');
+  font-weight: 600;
+  font-style: normal;
+  size-adjust: 158%;
+}
+
+@font-face {
+  font-family: 'PermpoonExcelPrint';
+  src: local('Angsana New Bold'), local('AngsanaNew-Bold');
+  font-weight: 700;
+  font-style: normal;
+  size-adjust: 158%;
+}
+
+/* Keep A4 document preview and PDF export strictly identical to Excel sample Angsana New */
 .print-sheet {
-  font-family: var(--font-sarabun), 'Cordia New', 'Angsana New', var(--font-main);
+  font-family: 'PermpoonExcelPrint', var(--font-sarabun), 'Cordia New', var(--font-main) !important;
+}
+
+.print-sheet * {
+  font-family: 'PermpoonExcelPrint', var(--font-sarabun), 'Cordia New', var(--font-main);
 }
 
 .print-sheet .font-mono {
-  font-family: var(--font-sarabun), 'Cordia New', 'Angsana New', var(--font-main);
+  font-family: 'PermpoonExcelPrint', var(--font-sarabun), 'Cordia New', var(--font-main) !important;
   font-variant-numeric: tabular-nums;
 }
 
@@ -86,33 +123,6 @@ body {
 input::-ms-reveal,
 input::-ms-clear {
   display: none;
-}
-
-/* Quotation Print Sheet Font System: Exact Excel Angsana New on Windows, scaled Sarabun fallback elsewhere */
-.print-sheet {
-  font-family: var(--font-sarabun), 'Cordia New', 'Angsana New', var(--font-main);
-  --ps-body: 10px;
-  --ps-addr-cust: 10px;
-  --ps-sm: 9.5px;
-  --ps-company-sub: 11px;
-  --ps-company-name: 18.5px;
-  --ps-quote-th: 19px;
-  --ps-photo-title: 12.5px;
-  --ps-lh: 1.28;
-  --ps-lh-head: 1.38;
-}
-
-.print-sheet[data-angsana='true'] {
-  font-family: 'Angsana New', 'AngsanaUPC', serif;
-  --ps-body: 16.5px;
-  --ps-addr-cust: 15.5px;
-  --ps-sm: 14.5px;
-  --ps-company-sub: 18px;
-  --ps-company-name: 28px;
-  --ps-quote-th: 27px;
-  --ps-photo-title: 19px;
-  --ps-lh: 1.12;
-  --ps-lh-head: 1.08;
 }
 
 /* Print specific rules for high quality PDF output */
@@ -167,6 +177,7 @@ input::-ms-clear {
     width: 210mm !important;
     max-width: 100% !important;
     min-height: 296mm !important;
+    font-family: 'PermpoonExcelPrint', var(--font-sarabun), 'Cordia New', var(--font-main) !important;
     box-sizing: border-box !important;
   }
 
