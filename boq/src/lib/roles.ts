@@ -3,8 +3,8 @@ export const ROLES = ['staff', 'admin'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
-    staff: 'Staff (พนักงานทั่วไป - สร้างและแก้ไขเอกสาร)',
-    admin: 'Admin (ผู้ดูแลระบบ - จัดการสิทธิ์และการตั้งค่า)',
+    staff: 'Staff พนักงานทั่วไป สร้างและแก้ไขเอกสาร',
+    admin: 'Admin ผู้ดูแลระบบ จัดการสิทธิ์และการตั้งค่า',
 };
 
 export function isRole(value: unknown): value is Role {
