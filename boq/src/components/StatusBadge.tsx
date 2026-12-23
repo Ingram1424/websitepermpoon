@@ -8,16 +8,16 @@ export const STATUS_LABELS: Record<string, { label: string; color: string; bg: s
     border: 'border-slate-300',
   },
   IN_PROGRESS: {
-    label: 'กำลังจัดทำ (In Progress)',
-    color: 'text-amber-800',
-    bg: 'bg-amber-50',
-    border: 'border-amber-300',
+    label: 'กำลังจัดทำ (ราคายังไม่เสร็จ)',
+    color: 'text-slate-700',
+    bg: 'bg-slate-100',
+    border: 'border-slate-300',
   },
   PENDING_REVIEW: {
-    label: 'รอตรวจสอบ (Review)',
-    color: 'text-blue-800',
-    bg: 'bg-blue-50',
-    border: 'border-blue-300',
+    label: 'รออนุมัติ (พร้อมตรวจ)',
+    color: 'text-amber-800',
+    bg: 'bg-amber-50',
+    border: 'border-amber-400',
   },
   APPROVED: {
     label: 'อนุมัติแล้ว (Approved)',
@@ -61,7 +61,7 @@ export function StatusBadge({ status }: { status: string }) {
 
   return (
     <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${conf.bg} ${conf.color} ${conf.border}`}
+      className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold border ${conf.bg} ${conf.color} ${conf.border}`}
     >
       <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-current opacity-70" />
       {conf.label}
@@ -87,11 +87,11 @@ export function DocTypeBadge({ type }: { type: string }) {
 export function RevisionBadge({ code, isLatest }: { code: string; isLatest?: boolean }) {
   return (
     <span className="inline-flex items-center gap-1">
-      <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-200 text-slate-800">
+      <span className="px-2 py-0.5 rounded text-sm font-bold bg-slate-200 text-slate-800">
         {code}
       </span>
       {isLatest && (
-        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+        <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
           ล่าสุด
         </span>
       )}
