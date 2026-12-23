@@ -744,68 +744,78 @@ export default function DocumentDetailPage() {
                             </td>}
                           </tr>
 
-                          {items.map((it: any) => {
-                            const itemStyle = parseBoqRowStyle(it.styleJson);
-                            const matAmt = it.materialAmount !== undefined && it.materialAmount !== null
-                              ? it.materialAmount
-                              : ((it.quantity || 1) * (it.materialPrice || 0));
-                            const labAmt = it.laborAmount !== undefined && it.laborAmount !== null
-                              ? it.laborAmount
-                              : ((it.quantity || 1) * (it.laborPrice || 0));
+                          {(() => {
+                            let subCounter = 0;
+                            return items.map((it: any) => {
+                              const itemStyle = parseBoqRowStyle(it.styleJson);
+                              const isNumberedSub = itemStyle.rowKind === 'subitem';
+                              const matAmt = it.materialAmount !== undefined && it.materialAmount !== null
+                                ? it.materialAmount
+                                : ((it.quantity || 1) * (it.materialPrice || 0));
+                              const labAmt = it.laborAmount !== undefined && it.laborAmount !== null
+                                ? it.laborAmount
+                                : ((it.quantity || 1) * (it.laborPrice || 0));
 
-                            const rawDesc = (it.description || '').trim();
-                            const isSelfRow = rawDesc === catTitle;
-                            const displayDesc =
-                              isSelfRow || !rawDesc
+                              const rawDesc = (it.description || '').trim();
+                              const isSelfRow = rawDesc === catTitle;
+                              const displayDesc = isNumberedSub
+                                ? rawDesc.replace(/^\s*[-•]\s*/, '').trim()
+                                : isSelfRow || !rawDesc
                                 ? rawDesc
                                 : rawDesc.startsWith('-') || rawDesc.startsWith('•')
                                 ? rawDesc
                                 : `- ${rawDesc}`;
 
-                            return (
-                              <tr
-                                key={it.id}
-                                className="hover:bg-slate-50 transition"
-                                style={itemStyle.rowBg ? { backgroundColor: itemStyle.rowBg } : undefined}
-                              >
-                                <td className="p-2.5 text-center text-slate-400 font-mono" style={resolveCellStyle(itemStyle, 'items')}>
-                                  {/* Sub-items do not show separate numbering */}
-                                </td>
-                                <td
-                                  className={`p-2.5 text-slate-900 whitespace-pre-wrap ${isSelfRow ? 'font-bold' : 'font-normal pl-5'}`}
-                                  style={resolveCellStyle(itemStyle, 'description')}
+                              const subNo = isNumberedSub ? `${cIdx + 1}.${++subCounter}` : '';
+
+                              return (
+                                <tr
+                                  key={it.id}
+                                  className={`hover:bg-slate-50 transition ${isNumberedSub ? 'bg-blue-50/20' : ''}`}
+                                  style={itemStyle.rowBg ? { backgroundColor: itemStyle.rowBg } : undefined}
                                 >
-                                  {displayDesc}
-                                  {it.specification && (
-                                    <div className="text-slate-500 text-[11px] mt-0.5 pl-2 whitespace-pre-wrap">
-                                      {it.specification}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="p-2.5 text-center text-slate-600" style={resolveCellStyle(itemStyle, 'unit')}>{it.unit || 'JOB'}</td>
-                                <td className="p-2.5 text-right font-mono text-slate-800" style={resolveCellStyle(itemStyle, 'quantity')}>
-                                  {it.quantity}
-                                </td>
-                                {showCosts && <>
-                                  <td className="p-2.5 text-right font-mono bg-blue-50/20 border-l border-blue-100 text-slate-700" style={resolveCellStyle(itemStyle, 'materialPrice')}>
-                                    {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
+                                  <td
+                                    className={`p-2.5 text-center font-mono ${isNumberedSub ? 'font-bold text-blue-900' : 'text-slate-400'}`}
+                                    style={resolveCellStyle(itemStyle, 'items')}
+                                  >
+                                    {subNo}
                                   </td>
-                                  <td className="p-2.5 text-right font-mono bg-blue-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'materialAmount')}>
-                                    {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
+                                  <td
+                                    className={`p-2.5 text-slate-900 whitespace-pre-wrap ${isSelfRow || isNumberedSub ? 'font-bold' : 'font-normal pl-5'}`}
+                                    style={resolveCellStyle(itemStyle, 'description')}
+                                  >
+                                    {displayDesc}
+                                    {it.specification && (
+                                      <div className="text-slate-500 text-[11px] mt-0.5 pl-2 whitespace-pre-wrap">
+                                        {it.specification}
+                                      </div>
+                                    )}
                                   </td>
-                                  <td className="p-2.5 text-right font-mono bg-emerald-50/20 border-l border-emerald-100 text-slate-700" style={resolveCellStyle(itemStyle, 'laborPrice')}>
-                                    {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
+                                  <td className="p-2.5 text-center text-slate-600" style={resolveCellStyle(itemStyle, 'unit')}>{it.unit || 'JOB'}</td>
+                                  <td className="p-2.5 text-right font-mono text-slate-800" style={resolveCellStyle(itemStyle, 'quantity')}>
+                                    {it.quantity}
                                   </td>
-                                  <td className="p-2.5 text-right font-mono bg-emerald-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'laborAmount')}>
-                                    {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
-                                  </td>
-                                  <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200" style={resolveCellStyle(itemStyle, 'total')}>
-                                    ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                                  </td>
-                                </>}
-                              </tr>
-                            );
-                          })}
+                                  {showCosts && <>
+                                    <td className="p-2.5 text-right font-mono bg-blue-50/20 border-l border-blue-100 text-slate-700" style={resolveCellStyle(itemStyle, 'materialPrice')}>
+                                      {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
+                                    </td>
+                                    <td className="p-2.5 text-right font-mono bg-blue-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'materialAmount')}>
+                                      {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
+                                    </td>
+                                    <td className="p-2.5 text-right font-mono bg-emerald-50/20 border-l border-emerald-100 text-slate-700" style={resolveCellStyle(itemStyle, 'laborPrice')}>
+                                      {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
+                                    </td>
+                                    <td className="p-2.5 text-right font-mono bg-emerald-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'laborAmount')}>
+                                      {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
+                                    </td>
+                                    <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200" style={resolveCellStyle(itemStyle, 'total')}>
+                                      ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                                    </td>
+                                  </>}
+                                </tr>
+                              );
+                            });
+                          })()}
                         </React.Fragment>
                       );
                     })}

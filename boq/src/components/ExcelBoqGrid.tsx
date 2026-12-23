@@ -34,12 +34,13 @@ import {
 
 export interface ExcelBoqRow {
   id: string;
-  rowType: 'category' | 'item';
+  rowType: 'category' | 'subitem' | 'item';
   description: string;
   unit: string;
   quantity: string; // keep as string while editing for natural Excel typing
   materialPrice: string;
   laborPrice: string;
+  notes?: string;
   rowBg?: string;
   rowText?: string;
   cellStyles?: Partial<Record<BoqColKey, BoqCellStyle>>;
@@ -51,6 +52,8 @@ interface ExcelBoqGridProps {
   tableStyle?: BoqTableStyle;
   onTableStyleChange?: (next: BoqTableStyle) => void;
   showRowTypeColumn?: boolean;
+  showNotesColumn?: boolean;
+  embedded?: boolean;
 }
 
 type ColKey = BoqColKey;
@@ -75,7 +78,7 @@ const COLUMNS: {
 
 const EDITABLE_COL_INDICES = COLUMNS.map((c, idx) => (c.editable ? idx : -1)).filter((i) => i !== -1);
 
-export function createEmptyExcelRow(rowType: 'category' | 'item' = 'item'): ExcelBoqRow {
+export function createEmptyExcelRow(rowType: 'category' | 'subitem' | 'item' = 'item'): ExcelBoqRow {
   return {
     id: `row_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     rowType,
@@ -84,6 +87,7 @@ export function createEmptyExcelRow(rowType: 'category' | 'item' = 'item'): Exce
     quantity: rowType === 'category' ? '' : '1',
     materialPrice: '',
     laborPrice: '',
+    notes: '',
   };
 }
 
@@ -98,7 +102,14 @@ function formatMoney(n: number): string {
   return n.toLocaleString('th-TH', { maximumFractionDigits: 2 });
 }
 
-export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }: ExcelBoqGridProps) {
+export function ExcelBoqGrid({
+  rows,
+  onChange,
+  tableStyle,
+  onTableStyleChange,
+  showNotesColumn = false,
+  embedded = false,
+}: ExcelBoqGridProps) {
   const [activeCell, setActiveCell] = useState<{ row: number; col: number }>({ row: 0, col: 1 });
   const [selectionRange, setSelectionRange] = useState<{
     startRow: number;
@@ -171,11 +182,21 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
     onChange(next);
   };
 
-  // Compute category numbers (1, 2, 3...) and calculated amounts per row
+  // Compute category numbers (1, 2, 3...), subitem numbers (1.1, 1.2...), and calculated amounts per row
   const computedRows = useMemo(() => {
     let catCounter = 0;
+    let subCounter = 0;
     return rows.map((r) => {
-      const itemNo = r.rowType === 'category' ? String(++catCounter) : '';
+      let itemNo = '';
+      if (r.rowType === 'category') {
+        catCounter += 1;
+        subCounter = 0;
+        itemNo = String(catCounter);
+      } else if (r.rowType === 'subitem') {
+        if (catCounter === 0) catCounter = 1;
+        subCounter += 1;
+        itemNo = `${catCounter}.${subCounter}`;
+      }
       const q = parseNum(r.quantity);
       const mp = parseNum(r.materialPrice);
       const lp = parseNum(r.laborPrice);
@@ -423,7 +444,7 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
     commitRows(next, 600);
   };
 
-  const insertRowAt = (index: number, rowType: 'category' | 'item') => {
+  const insertRowAt = (index: number, rowType: 'category' | 'subitem' | 'item') => {
     const next = [...rows];
     next.splice(index, 0, createEmptyExcelRow(rowType));
     commitRows(next);
@@ -515,7 +536,12 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
   const toggleRowType = (index: number) => {
     const cur = rows[index];
     if (!cur) return;
-    const nextType = cur.rowType === 'category' ? 'item' : 'category';
+    const nextType: 'category' | 'subitem' | 'item' =
+      cur.rowType === 'category'
+        ? 'subitem'
+        : cur.rowType === 'subitem'
+        ? 'item'
+        : 'category';
     const trimmed = (cur.description || '').trim();
     let nextDesc = cur.description;
     if (nextType === 'item') {
@@ -532,8 +558,8 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
       ...cur,
       rowType: nextType,
       description: nextDesc,
-      unit: nextType === 'item' && !cur.unit ? 'JOB' : cur.unit,
-      quantity: nextType === 'item' && !cur.quantity ? '1' : cur.quantity,
+      unit: nextType !== 'category' && !cur.unit ? 'JOB' : cur.unit,
+      quantity: nextType !== 'category' && !cur.quantity ? '1' : cur.quantity,
     };
     commitRows(next);
   };
@@ -823,6 +849,8 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
       case 'items':
         return activeRowObj.rowType === 'category'
           ? `=AUTO_ITEM_NO()  // ลำดับหัวข้อหลัก (${activeComp.itemNo})`
+          : activeRowObj.rowType === 'subitem'
+          ? `=AUTO_SUBITEM_NO()  // ลำดับข้อย่อย (${activeComp.itemNo})`
           : '(แถวรายการย่อย - ไม่แสดงเลขลำดับ)';
       case 'description':
         return activeRowObj.description;
@@ -844,14 +872,20 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden select-none">
+    <div
+      className={
+        embedded
+          ? 'bg-white overflow-hidden select-none'
+          : 'bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden select-none'
+      }
+    >
       {/* Excel Ribbon / Quick Action Toolbar */}
-      <div className="bg-[#f3f6f4] border-b border-slate-300 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-[#f8fafc] border-b border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => insertRowAt(activeCell.row + 1, 'category')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#107c41] hover:bg-[#0c6132] text-white text-xs font-semibold shadow-2xs transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#107c41] hover:bg-[#0c6132] text-white text-xs font-bold shadow-2xs transition"
           >
             <FolderPlus className="w-3.5 h-3.5" />
             + หัวข้อหลัก (1, 2, 3...)
@@ -859,8 +893,17 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
 
           <button
             type="button"
+            onClick={() => insertRowAt(activeCell.row + 1, 'subitem')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition"
+          >
+            <ListTree className="w-3.5 h-3.5" />
+            + ข้อย่อย (1.1, 1.2...)
+          </button>
+
+          <button
+            type="button"
             onClick={() => insertRowAt(activeCell.row + 1, 'item')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold border border-slate-300 shadow-2xs transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold border border-slate-300 shadow-2xs transition"
           >
             <Plus className="w-3.5 h-3.5 text-[#107c41]" />
             + รายการย่อย (-)
@@ -871,8 +914,8 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
           <button
             type="button"
             onClick={() => toggleRowType(activeCell.row)}
-            title="สลับแถวที่เลือกเป็น หัวข้อหลัก (ตัวหนา+เลขลำดับ) หรือ รายการย่อย"
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium border border-slate-300 transition"
+            title="สลับแถวที่เลือก: หัวข้อหลัก → ข้อย่อย (1.1) → รายการย่อย (-)"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium border border-slate-300 transition"
           >
             <ListTree className="w-3.5 h-3.5 text-blue-600" />
             สลับหัวข้อ/รายการย่อย
@@ -882,7 +925,7 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
             type="button"
             onClick={() => duplicateRowAt(activeCell.row)}
             title="คัดลอกแถวที่เลือก"
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium border border-slate-300 transition"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium border border-slate-300 transition"
           >
             <Copy className="w-3.5 h-3.5 text-slate-500" />
             คัดลอกแถว
@@ -893,7 +936,7 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
             onClick={() => moveRow(activeCell.row, -1)}
             disabled={activeCell.row === 0}
             title="เลื่อนแถวขึ้น"
-            className="p-1.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 transition"
+            className="p-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 transition"
           >
             <ArrowUp className="w-3.5 h-3.5" />
           </button>
@@ -903,7 +946,7 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
             onClick={() => moveRow(activeCell.row, 1)}
             disabled={activeCell.row >= rows.length - 1}
             title="เลื่อนแถวลง"
-            className="p-1.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 transition"
+            className="p-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 transition"
           >
             <ArrowDown className="w-3.5 h-3.5" />
           </button>
@@ -912,33 +955,34 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
             type="button"
             onClick={() => removeRowAt(activeCell.row)}
             title="ลบแถวที่เลือก"
-            className="p-1.5 rounded bg-white hover:bg-rose-50 text-rose-600 border border-slate-300 transition"
+            className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-slate-300 transition"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
 
-          <div className="h-5 w-px bg-slate-300 mx-0.5" />
-
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={undoCount === 0}
-            title="ย้อนกลับ (Ctrl+Z)"
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium border border-slate-300 disabled:opacity-40 transition"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-            <span>ย้อนกลับ</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleRedo}
-            disabled={redoCount === 0}
-            title="ทำซ้ำ (Ctrl+Y)"
-            className="p-1.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 transition"
-          >
-            <Redo2 className="w-3.5 h-3.5" />
-          </button>
+          {(undoCount > 0 || redoCount > 0) && (
+            <>
+              <div className="h-5 w-px bg-slate-300 mx-0.5" />
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={undoCount === 0}
+                title="ย้อนกลับ (Ctrl+Z)"
+                className="p-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 transition"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={redoCount === 0}
+                title="ทำซ้ำ (Ctrl+Y)"
+                className="p-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 transition"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
         </div>
 
         {/* Compact Excel-style Color Controls (Fill Bucket + Font Color A + Header Color) */}
@@ -1110,72 +1154,44 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
                     อัตโนมัติ (สีดำ)
                   </button>
                 </div>
+                {onTableStyleChange && (
+                  <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                    <div className="font-bold text-slate-700 text-[10px]">สีหัวตาราง (PDF &amp; เว็บ)</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1 text-[10px] text-slate-600 cursor-pointer">
+                        <input
+                          type="color"
+                          value={tableStyle?.headerBg || '#2F5597'}
+                          onChange={(e) =>
+                            onTableStyleChange({
+                              ...tableStyle,
+                              headerBg: sanitizeHexColor(e.target.value),
+                            })
+                          }
+                          className="w-5 h-4 p-0 border border-slate-300 rounded cursor-pointer"
+                        />
+                        <span>พื้นหัวตาราง</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-[10px] text-slate-600 cursor-pointer">
+                        <input
+                          type="color"
+                          value={tableStyle?.headerText || '#FFFFFF'}
+                          onChange={(e) =>
+                            onTableStyleChange({
+                              ...tableStyle,
+                              headerText: sanitizeHexColor(e.target.value),
+                            })
+                          }
+                          className="w-5 h-4 p-0 border border-slate-300 rounded cursor-pointer"
+                        />
+                        <span>อักษรหัวตาราง</span>
+                      </label>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
-
-          {/* Table Header Color Popover */}
-          {onTableStyleChange && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setOpenColorMenu((cur) => (cur === 'header' ? null : 'header'))}
-                title="สีหัวตาราง (ใช้ทั้งหน้าเว็บและ PDF)"
-                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded bg-white hover:bg-slate-100 border text-xs font-semibold text-slate-700 transition ${
-                  openColorMenu === 'header' ? 'border-[#107c41] ring-1 ring-[#107c41]/40' : 'border-slate-300'
-                }`}
-              >
-                <Palette className="w-3.5 h-3.5 text-blue-600" />
-                <span>หัวตาราง</span>
-              </button>
-
-              {openColorMenu === 'header' && (
-                <div className="absolute right-0 mt-1.5 z-50 w-52 bg-white rounded-xl shadow-xl border border-slate-200 p-3 space-y-2.5 text-[11px]">
-                  <div className="font-bold text-slate-800">สีหัวตาราง (PDF & เว็บ)</div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-600 font-medium">สีพื้นหลังหัวตาราง</span>
-                    <input
-                      type="color"
-                      value={tableStyle?.headerBg || '#2F5597'}
-                      onChange={(e) =>
-                        onTableStyleChange({
-                          ...tableStyle,
-                          headerBg: sanitizeHexColor(e.target.value),
-                        })
-                      }
-                      className="w-7 h-6 p-0 border border-slate-300 rounded bg-white cursor-pointer"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-600 font-medium">สีตัวอักษรหัวตาราง</span>
-                    <input
-                      type="color"
-                      value={tableStyle?.headerText || '#FFFFFF'}
-                      onChange={(e) =>
-                        onTableStyleChange({
-                          ...tableStyle,
-                          headerText: sanitizeHexColor(e.target.value),
-                        })
-                      }
-                      className="w-7 h-6 p-0 border border-slate-300 rounded bg-white cursor-pointer"
-                    />
-                  </div>
-                  {(tableStyle?.headerBg || tableStyle?.headerText) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onTableStyleChange({});
-                        setOpenColorMenu(null);
-                      }}
-                      className="w-full px-2 py-1 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold"
-                    >
-                      รีเซ็ตค่าเริ่มต้น
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
 
@@ -1248,7 +1264,7 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
         <option value="เหมา" />
       </datalist>
       <div className={`overflow-x-auto always-scrollbar ${isDragging ? 'select-none' : ''}`}>
-        <table className="w-full border-collapse text-xs table-fixed min-w-[960px]">
+        <table className={`w-full border-collapse text-xs table-fixed ${showNotesColumn ? 'min-w-[1140px]' : 'min-w-[960px]'}`}>
           <colgroup>
             <col className="w-11" />
             <col className="w-12" />
@@ -1260,9 +1276,10 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
             <col className="w-24" />
             <col className="w-24" />
             <col className="w-28" />
+            {showNotesColumn && <col className="w-44" />}
           </colgroup>
           <thead>
-            {/* Excel Column Letters A - I */}
+            {/* Excel Column Letters A - I (or J with internal notes) */}
             <tr className="bg-[#e9ecef] text-slate-600 text-[11px] font-semibold border-b border-slate-300">
               <th className="border-r border-slate-300 p-1 text-center bg-[#dee2e6]"></th>
               {COLUMNS.map((col, idx) => {
@@ -1291,6 +1308,11 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
                   </th>
                 );
               })}
+              {showNotesColumn && (
+                <th className="border-l border-slate-300 p-1 text-center font-mono bg-amber-50 text-amber-800">
+                  J
+                </th>
+              )}
             </tr>
 
             {/* Company Quotation Table Header (customizable via Excel color bar) */}
@@ -1339,6 +1361,14 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
               >
                 Total
               </th>
+              {showNotesColumn && (
+                <th
+                  rowSpan={2}
+                  className="border-l border-slate-700 p-1.5 text-center bg-amber-100 text-amber-950 font-bold"
+                >
+                  โน้ตภายใน (ไม่พิมพ์)
+                </th>
+              )}
             </tr>
             <tr
               className="bg-[#a9d08e] text-black font-bold border-b border-slate-700 text-[11px]"
@@ -1359,6 +1389,7 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
             {rows.map((row, rIdx) => {
               const comp = computedRows[rIdx];
               const isCat = row.rowType === 'category';
+              const isSub = row.rowType === 'subitem';
               const isRowActive = selectionBounds
                 ? rIdx >= selectionBounds.minRow && rIdx <= selectionBounds.maxRow
                 : activeCell.row === rIdx;
@@ -1467,7 +1498,7 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 0)}
                     style={getCellInlineStyle(0)}
                     className={`border-r border-slate-200 p-1 text-center font-mono cursor-cell ${
-                      isCat ? 'font-bold text-slate-900' : 'text-slate-300'
+                      isCat ? 'font-bold text-slate-900' : isSub ? 'font-bold text-blue-800' : 'text-slate-300'
                     } ${cellRing(0)}`}
                   >
                     <input
@@ -1513,11 +1544,17 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
                       onKeyDown={(e) => handleKeyDown(e, rIdx, 1)}
                       onPaste={(e) => handleCellPaste(e, rIdx, 1)}
                       placeholder={
-                        isCat ? 'พิมพ์ชื่อหัวข้อหลัก...' : '- พิมพ์รายการย่อย (Shift+Enter ขึ้นบรรทัดใหม่)'
+                        isCat
+                          ? 'พิมพ์ชื่อหัวข้อหลัก...'
+                          : isSub
+                          ? 'พิมพ์ชื่อข้อย่อย (เช่น 1.1)...'
+                          : '- พิมพ์รายการย่อย (Shift+Enter ขึ้นบรรทัดใหม่)'
                       }
                       className={`w-full px-2 py-1.5 bg-transparent outline-none resize-none leading-snug text-xs ${
                         isCat
                           ? 'font-bold text-slate-950'
+                          : isSub
+                          ? 'font-bold text-blue-950 pl-2'
                           : 'font-normal text-slate-800 pl-4'
                       }`}
                     />
@@ -1708,6 +1745,19 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
                       className="w-full h-full px-2 py-1.5 text-right font-mono font-bold text-slate-900 bg-transparent outline-none cursor-cell text-xs select-none"
                     />
                   </td>
+
+                  {/* Optional Col J: Internal Notes (never printed) */}
+                  {showNotesColumn && (
+                    <td className="border-l border-slate-200 p-0 bg-amber-50/30">
+                      <input
+                        type="text"
+                        value={row.notes || ''}
+                        onChange={(e) => updateRowField(rIdx, 'notes', e.target.value)}
+                        placeholder="โน้ตภายในทีม..."
+                        className="w-full h-full px-2 py-1.5 bg-transparent outline-none text-[11px] text-amber-950 placeholder:text-amber-400"
+                      />
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -1803,10 +1853,13 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
 
       {/* Bottom Quick Add Row Hint */}
       <div className="bg-[#f8fafc] border-t border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <span>
             💡 <strong>คีย์ลัดแบบ Excel:</strong> ลูกศร ⬆️⬇️⬅️➡️ ย้ายช่อง | <strong>Tab</strong> ไปช่องกรอกถัดไป |{' '}
             <strong>Enter</strong> ลงแถวใหม่ | <strong>ลากเมาส์คลุม</strong> เพื่อรวมยอด Sum
+          </span>
+          <span>
+            • <strong>ลากเลขแถวด้านซ้าย</strong> เพื่อสลับตำแหน่งแถว
           </span>
           <span>
             • <strong>คลิกขวา</strong> ที่แถวเพื่อ แทรก/สลับหัวข้อ/ลบแถว
@@ -1837,6 +1890,14 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
           </button>
           <button
             type="button"
+            onClick={() => insertRowAt(contextMenu.rowIndex + 1, 'subitem')}
+            className="w-full px-3 py-1.5 text-left hover:bg-blue-50 hover:text-blue-800 flex items-center gap-2"
+          >
+            <ListTree className="w-3.5 h-3.5 text-blue-600" />
+            แทรกข้อย่อย (1.1, 1.2...)
+          </button>
+          <button
+            type="button"
             onClick={() => insertRowAt(contextMenu.rowIndex + 1, 'item')}
             className="w-full px-3 py-1.5 text-left hover:bg-emerald-50 hover:text-emerald-800 flex items-center gap-2"
           >
@@ -1849,7 +1910,7 @@ export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }:
             className="w-full px-3 py-1.5 text-left hover:bg-slate-100 flex items-center gap-2"
           >
             <ListTree className="w-3.5 h-3.5 text-indigo-600" />
-            สลับ หัวข้อหลัก ↔ รายการย่อย
+            สลับ หัวข้อ ↔ ข้อย่อย ↔ รายการย่อย
           </button>
           <button
             type="button"

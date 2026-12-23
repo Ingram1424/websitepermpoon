@@ -29,6 +29,7 @@ export interface BoqCellStyle {
 export interface BoqRowStyle {
   rowBg?: string;
   rowText?: string;
+  rowKind?: 'subitem';
   cellStyles?: Partial<Record<BoqColKey, BoqCellStyle>>;
 }
 
@@ -89,6 +90,7 @@ function cleanRowStyle(input: unknown): BoqRowStyle {
   const rowText = sanitizeHexColor(obj.rowText);
   if (rowBg) result.rowBg = rowBg;
   if (rowText) result.rowText = rowText;
+  if (obj.rowKind === 'subitem') result.rowKind = 'subitem';
 
   if (obj.cellStyles && typeof obj.cellStyles === 'object') {
     const rawCells = obj.cellStyles as Record<string, unknown>;
@@ -129,7 +131,7 @@ export function parseBoqRowStyle(raw?: string | BoqRowStyle | null): BoqRowStyle
 export function serializeBoqRowStyle(style?: BoqRowStyle | null): string | null {
   const cleaned = cleanRowStyle(style);
   const hasCellStyles = cleaned.cellStyles && Object.keys(cleaned.cellStyles).length > 0;
-  if (!cleaned.rowBg && !cleaned.rowText && !hasCellStyles) return null;
+  if (!cleaned.rowBg && !cleaned.rowText && !cleaned.rowKind && !hasCellStyles) return null;
   return JSON.stringify(cleaned);
 }
 

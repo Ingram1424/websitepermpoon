@@ -73,6 +73,16 @@ function formatMoneyCell(n: number): string {
   return n > 0 ? n.toLocaleString('th-TH') : '-';
 }
 
+function isSubitemRowStyle(raw?: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw);
+    return Boolean(parsed && typeof parsed === 'object' && parsed.rowKind === 'subitem');
+  } catch {
+    return false;
+  }
+}
+
 export function flattenCategoriesForPrint(categories: any[]): BoqPrintRow[] {
   const rows: BoqPrintRow[] = [];
 
@@ -80,6 +90,7 @@ export function flattenCategoriesForPrint(categories: any[]): BoqPrintRow[] {
     const items = cat.items || [];
     const catName = String(cat.name || '');
     const firstDesc = String(items[0]?.description || '');
+    let subIdx = 0;
 
     const isSingleItemCategory =
       items.length === 1 &&
@@ -132,6 +143,7 @@ export function flattenCategoriesForPrint(categories: any[]): BoqPrintRow[] {
     };
 
     const pushSubRow = (sub: any, key: string) => {
+      const isNumberedSub = isSubitemRowStyle(sub.styleJson);
       const sq = Number(sub.quantity) || 0;
       const smp = Number(sub.materialPrice) || 0;
       const slp = Number(sub.laborPrice) || 0;
@@ -146,16 +158,17 @@ export function flattenCategoriesForPrint(categories: any[]): BoqPrintRow[] {
       const srt = sma + sla > 0 ? sma + sla : Number(sub.amount) || 0;
       const hasPrice = smp > 0 || slp > 0 || srt > 0;
       const rawDesc = String(sub.description || '').trim();
-      const bulletText =
-        !rawDesc || rawDesc.startsWith('-') || rawDesc.startsWith('•')
-          ? rawDesc
-          : `- ${rawDesc}`;
+      const displayDesc = isNumberedSub
+        ? rawDesc.replace(/^\s*[-•]\s*/, '').trim()
+        : !rawDesc || rawDesc.startsWith('-') || rawDesc.startsWith('•')
+        ? rawDesc
+        : `- ${rawDesc}`;
 
       rows.push({
         key,
         kind: 'item',
-        itemNo: '',
-        description: bulletText,
+        itemNo: isNumberedSub ? `${cIdx + 1}.${++subIdx}` : '',
+        description: displayDesc,
         specification: sub.specification || null,
         unit: hasPrice ? sub.unit || 'JOB' : '',
         quantity: hasPrice ? (sq || 1).toLocaleString('th-TH') : '',
@@ -164,7 +177,7 @@ export function flattenCategoriesForPrint(categories: any[]): BoqPrintRow[] {
         laborPrice: hasPrice ? formatMoneyCell(slp) : '',
         laborAmount: hasPrice ? formatMoneyCell(sla) : '',
         total: hasPrice ? formatMoneyCell(srt) : '',
-        bold: false,
+        bold: isNumberedSub,
         styleJson: sub.styleJson || null,
       });
     };

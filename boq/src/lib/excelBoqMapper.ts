@@ -58,6 +58,7 @@ function serializeRowStyleFromExcelRow(row: ExcelBoqRow): string | null {
   return serializeBoqRowStyle({
     rowBg: row.rowBg,
     rowText: row.rowText,
+    rowKind: row.rowType === 'subitem' ? 'subitem' : undefined,
     cellStyles: row.cellStyles,
   });
 }
@@ -99,7 +100,7 @@ function buildBoqItem(
     laborAmount: lAmt,
     unitPrice,
     amount,
-    notes: '',
+    notes: (row.notes || '').trim(),
     styleJson: serializeRowStyleFromExcelRow(row),
   };
 }
@@ -177,8 +178,11 @@ export function excelRowsToCategories(rows: ExcelBoqRow[]): MappedCategory[] {
     }
 
     g.subItems.forEach((sub) => {
-      const formattedDesc = formatSubItemWithDash(sub.description) || sub.description.trim();
-      items.push(buildBoqItem(items.length + 1, formattedDesc, sub, 1));
+      const descText =
+        sub.rowType === 'subitem'
+          ? stripSubItemDash(sub.description) || sub.description.trim()
+          : formatSubItemWithDash(sub.description) || sub.description.trim();
+      items.push(buildBoqItem(items.length + 1, descText, sub, 1));
     });
 
     return {
@@ -228,6 +232,7 @@ export function categoriesToExcelRows(
         quantity: it.quantity ? String(it.quantity) : '',
         materialPrice: it.materialPrice ? String(it.materialPrice) : '',
         laborPrice: it.laborPrice ? String(it.laborPrice) : '',
+        notes: it.notes || '',
         ...rowStyleFieldsFromJson(cat.styleJson || it.styleJson),
       });
     } else {
@@ -246,6 +251,7 @@ export function categoriesToExcelRows(
         quantity: headerIt?.quantity ? String(headerIt.quantity) : '',
         materialPrice: headerIt?.materialPrice ? String(headerIt.materialPrice) : '',
         laborPrice: headerIt?.laborPrice ? String(headerIt.laborPrice) : '',
+        notes: headerIt?.notes || '',
         ...rowStyleFieldsFromJson(cat.styleJson || headerIt?.styleJson),
       });
 
@@ -254,15 +260,19 @@ export function categoriesToExcelRows(
         const fullDesc = [it.description?.trim() || '', it.specification?.trim() || '']
           .filter(Boolean)
           .join('\n');
+        const isSubItem = parseBoqRowStyle(it.styleJson).rowKind === 'subitem';
 
         rows.push({
           id: nextId(),
-          rowType: 'item',
-          description: formatSubItemWithDash(fullDesc) || '- ',
+          rowType: isSubItem ? 'subitem' : 'item',
+          description: isSubItem
+            ? stripSubItemDash(fullDesc)
+            : formatSubItemWithDash(fullDesc) || '- ',
           unit: it.unit || 'JOB',
           quantity: it.quantity ? String(it.quantity) : '1',
           materialPrice: it.materialPrice ? String(it.materialPrice) : '',
           laborPrice: it.laborPrice ? String(it.laborPrice) : '',
+          notes: it.notes || '',
           ...rowStyleFieldsFromJson(it.styleJson),
         });
       }

@@ -218,6 +218,11 @@ test('boqStyleUtils: sanitizes hex colors and resolves cell over row overrides',
   const tableJson = serializeBoqTableStyle({ headerBg: '#107c41', headerText: '#fff' });
   assert.deepEqual(parseBoqTableStyle(tableJson), { headerBg: '#107C41', headerText: '#FFFFFF' });
   assert.equal(serializeBoqTableStyle({ headerBg: 'invalid' }), null);
+
+  // rowKind: 'subitem' persists even without colors
+  const subJson = serializeBoqRowStyle({ rowKind: 'subitem' });
+  assert.equal(subJson, '{"rowKind":"subitem"}');
+  assert.equal(parseBoqRowStyle(subJson).rowKind, 'subitem');
 });
 
 test('sequence: parseDocumentSequenceNumber extracts prefix, thaiYear2, ceYear, and seq', () => {
@@ -361,4 +366,22 @@ test('boqPagination: ignores Thai combining marks and splits long BOQs cleanly w
       );
     }
   }
+
+  // Numbered subitems (1.1, 1.2) render without dash prefix and bold
+  const subPages = paginateBoqCategories([
+    {
+      id: 'cs1',
+      name: 'งานระบบไฟฟ้า',
+      items: [
+        { id: 's1', description: 'ตู้ควบคุม MDB', unit: 'ชุด', quantity: 1, materialPrice: 5000, laborPrice: 1000, amount: 6000, styleJson: '{"rowKind":"subitem"}' },
+        { id: 's2', description: '- เดินสายไฟเมน', unit: 'ม.', quantity: 10, materialPrice: 100, laborPrice: 50, amount: 1500 },
+        { id: 's3', description: 'โคมไฟส่องสว่าง', unit: 'ชุด', quantity: 2, materialPrice: 800, laborPrice: 200, amount: 2000, styleJson: '{"rowKind":"subitem"}' },
+      ],
+    },
+  ]);
+  assert.equal(subPages[0].rows[1].itemNo, '1.1');
+  assert.equal(subPages[0].rows[1].bold, true);
+  assert.equal(subPages[0].rows[2].itemNo, '');
+  assert.equal(subPages[0].rows[2].description, '- เดินสายไฟเมน');
+  assert.equal(subPages[0].rows[3].itemNo, '1.2');
 });
