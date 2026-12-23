@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { canViewAllProjects, canViewCosts } from '@/lib/roles';
+import { canViewAllProjects, canViewCosts, isAdminRole } from '@/lib/roles';
 import { documentAccessWhere, projectAccessWhere, redactFinancialData } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const requestedUser = new URL(request.url).searchParams.get('user');
   const filteredUserId = requestedUser === 'me'
     ? currentUser.userId
-    : currentUser.role === 'admin' && requestedUser && requestedUser !== 'all'
+    : isAdminRole(currentUser.role) && requestedUser && requestedUser !== 'all'
       ? requestedUser
       : null;
   const baseDocWhere = documentAccessWhere(currentUser);
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
         },
       },
     }),
-    currentUser.role === 'admin'
+    isAdminRole(currentUser.role)
       ? prisma.document.findMany({
           where: baseDocWhere,
           select: {
@@ -134,7 +134,7 @@ export async function GET(request: Request) {
     completedAmount: number;
   }> = [];
 
-  if (currentUser.role === 'admin') {
+  if (isAdminRole(currentUser.role)) {
     const allUsers = await prisma.user.findMany({
       where: { isActive: true },
       orderBy: { name: 'asc' },
@@ -202,7 +202,7 @@ export async function GET(request: Request) {
       totalProjects,
       totalCustomers,
     },
-    ...(currentUser.role === 'admin' ? { staffBreakdown } : {}),
+    ...(isAdminRole(currentUser.role) ? { staffBreakdown } : {}),
     recentDocs: redactFinancialData(recentDocs, currentUser.role),
   });
 }

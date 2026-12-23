@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { canManageDocuments, canViewAllDocumentTypes } from '@/lib/roles';
+import { canManageDocuments, canViewAllDocumentTypes, isAdminRole } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
         category: category || 'ทั่วไป',
         defaultItemsJson: typeof defaultItemsJson === 'string' ? defaultItemsJson : JSON.stringify(defaultItemsJson || []),
         createdById: currentUser.userId,
-        isSystem: currentUser.role === 'admin' ? Boolean(body.isSystem) : false,
+        isSystem: isAdminRole(currentUser.role) ? Boolean(body.isSystem) : false,
       },
     });
 

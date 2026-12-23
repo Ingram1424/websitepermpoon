@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser, hashPassword, comparePassword, encryptStoredPassword } from '@/lib/auth';
 import { validatePassword } from '@/lib/security';
-import { canManageCompanySettings, canManageUsers, isRole } from '@/lib/roles';
+import { canManageCompanySettings, canManageUsers, isAdminRole, isRole } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
     if (!isRole(role)) {
       return NextResponse.json({ error: 'กรุณาเลือกบทบาทผู้ใช้ที่ถูกต้อง' }, { status: 400 });
     }
-    if (role === 'admin' && !canManageCompanySettings(currentUser.role)) {
+    if (isAdminRole(role) && !canManageCompanySettings(currentUser.role)) {
       return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถสร้างบัญชี Admin ได้' }, { status: 403 });
     }
     const cleanCustomerId = null;
@@ -150,13 +150,13 @@ export async function PUT(request: Request) {
     if (!targetUser) {
       return NextResponse.json({ error: 'ไม่พบผู้ใช้งานนี้ในระบบ' }, { status: 404 });
     }
-    if (!isSelf && !isAdmin && (targetUser.role === 'admin' || role === 'admin')) {
+    if (!isSelf && !isAdmin && (isAdminRole(targetUser.role) || isAdminRole(role))) {
       return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถแก้ไขบัญชีหรือสิทธิ์ระดับ Admin ได้' }, { status: 403 });
     }
-    const removingActiveAdmin = targetUser.role === 'admin' && targetUser.isActive &&
-      ((role !== undefined && role !== 'admin') || isActive === false);
+    const removingActiveAdmin = isAdminRole(targetUser.role) && targetUser.isActive &&
+      ((role !== undefined && !isAdminRole(role)) || isActive === false);
     if (removingActiveAdmin &&
-        await prisma.user.count({ where: { role: 'admin', isActive: true } }) <= 1) {
+        await prisma.user.count({ where: { role: { in: ['admin', 'admin_project'] }, isActive: true } }) <= 1) {
       return NextResponse.json({ error: 'ไม่สามารถเปลี่ยนสิทธิ์หรือระงับ Admin คนสุดท้ายที่ยังใช้งานได้' }, { status: 400 });
     }
 
@@ -292,11 +292,11 @@ export async function DELETE(request: Request) {
     if (!targetUser) {
       return NextResponse.json({ error: 'ไม่พบผู้ใช้งานนี้ในระบบ' }, { status: 404 });
     }
-    if (targetUser.role === 'admin' && !canManageCompanySettings(currentUser.role)) {
+    if (isAdminRole(targetUser.role) && !canManageCompanySettings(currentUser.role)) {
       return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถลบบัญชี Admin ได้' }, { status: 403 });
     }
-    if (targetUser.role === 'admin' && targetUser.isActive &&
-        await prisma.user.count({ where: { role: 'admin', isActive: true } }) <= 1) {
+    if (isAdminRole(targetUser.role) && targetUser.isActive &&
+        await prisma.user.count({ where: { role: { in: ['admin', 'admin_project'] }, isActive: true } }) <= 1) {
       return NextResponse.json({ error: 'ไม่สามารถลบ Admin คนสุดท้ายที่ยังใช้งานได้' }, { status: 400 });
     }
 

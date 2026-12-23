@@ -25,12 +25,14 @@ import {
   PanelLeftOpen,
   Eye,
   EyeOff,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ROLE_LABELS, type Role } from '@/lib/roles';
 
 const SHORT_ROLE_LABELS: Record<Role, string> = {
   admin: 'Admin',
+  admin_project: 'Admin Project',
   staff: 'Staff',
 };
 
@@ -86,7 +88,7 @@ export function Sidebar() {
   // Preload all visible sidebar routes once logged in for instant navigation
   useEffect(() => {
     if (!user || pathname === '/login') return;
-    const routes = ['/', '/documents', '/documents/new', '/projects', '/customers', '/users', '/settings'];
+    const routes = ['/', '/documents', '/documents/new', '/documents/delete', '/projects', '/customers', '/users', '/settings'];
     for (const r of routes) {
       router.prefetch(r);
     }
@@ -130,14 +132,21 @@ export function Sidebar() {
           name: 'เอกสารทั้งหมด',
           href: '/documents',
           icon: FileText,
-          active: pathname.startsWith('/documents') && !pathname.includes('/new'),
+          active: pathname.startsWith('/documents') && !pathname.includes('/new') && !pathname.startsWith('/documents/delete'),
         },
         {
           name: 'สร้างเอกสารใหม่',
           href: '/documents/new',
           icon: PlusCircle,
           active: pathname === '/documents/new',
-          allowedRoles: ['admin', 'staff'],
+          allowedRoles: ['admin', 'admin_project', 'staff'],
+        },
+        {
+          name: 'จัดการลบเอกสาร',
+          href: '/documents/delete',
+          icon: Trash2,
+          active: pathname === '/documents/delete',
+          allowedRoles: ['admin', 'admin_project', 'staff'],
         },
       ],
     },
@@ -153,8 +162,8 @@ export function Sidebar() {
       ],
     },
     {
-      title: 'รายชื่อลูกค้าและลูกค้า (Directory)',
-      allowedRoles: ['admin', 'staff'],
+      title: 'รายชื่อลูกค้าและสถานที่ (Directory)',
+      allowedRoles: ['admin', 'admin_project', 'staff'],
       items: [
         {
           name: 'รายชื่อลูกค้า',
@@ -172,14 +181,14 @@ export function Sidebar() {
           href: '/users',
           icon: UserCog,
           active: pathname.startsWith('/users'),
-          allowedRoles: ['admin'],
+          allowedRoles: ['admin', 'admin_project'],
         },
         {
           name: 'ตั้งค่าระบบและบริษัท',
           href: '/settings',
           icon: Settings,
           active: pathname.startsWith('/settings'),
-          allowedRoles: ['admin'],
+          allowedRoles: ['admin', 'admin_project'],
         },
       ],
     },
@@ -549,7 +558,7 @@ export function Sidebar() {
                   สิทธิ์การใช้งานปัจจุบัน
                 </span>
                 <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold uppercase bg-blue-100 text-blue-800">
-                  {user?.role}
+                  {SHORT_ROLE_LABELS[user?.role as Role] || user?.role}
                 </span>
               </div>
 

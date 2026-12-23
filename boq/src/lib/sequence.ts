@@ -1,4 +1,10 @@
 import { prisma } from './prisma';
+import {
+  parseDocumentSequenceNumber,
+  type ParsedDocumentSequence,
+} from './documentRules';
+
+export { parseDocumentSequenceNumber, type ParsedDocumentSequence };
 
 export interface NextNumberOptions {
   docType?: 'QUOTATION' | 'BOQ';
@@ -7,11 +13,54 @@ export interface NextNumberOptions {
 }
 
 /**
- * Calculates the next available document number continuously in the format:
+ * Advances the monotonic high-water mark in DocumentSequence so deleted documents
+ * never cause numbers to roll back or get reused.
+ */
+export async function recordDocumentSequenceHighWaterMark(
+  dbClient: Pick<typeof prisma, 'documentSequence'>,
+  opts: { docType: 'QUOTATION' | 'BOQ'; documentNumber: string }
+): Promise<void> {
+  const parsed = parseDocumentSequenceNumber(opts.documentNumber);
+  if (!parsed || parsed.seq <= 0) return;
+
+  const existing = await dbClient.documentSequence.findUnique({
+    where: {
+      docType_year: {
+        docType: opts.docType,
+        year: parsed.ceYear,
+      },
+    },
+  });
+
+  const nextHighWater = Math.max(existing?.currentSequence ?? 0, parsed.seq);
+  const prefix = existing?.prefix || `${parsed.prefix}-${parsed.thaiYear2}-`;
+
+  await dbClient.documentSequence.upsert({
+    where: {
+      docType_year: {
+        docType: opts.docType,
+        year: parsed.ceYear,
+      },
+    },
+    update: {
+      currentSequence: nextHighWater,
+      prefix,
+    },
+    create: {
+      docType: opts.docType,
+      year: parsed.ceYear,
+      currentSequence: nextHighWater,
+      prefix,
+    },
+  });
+}
+
+/**
+ * Calculates the next document number monotonically in the format:
  * PP-[YY]-[NNN] (e.g. PP-69-001)
  *
- * If any document is deleted or has a gap, it fills in sequentially
- * without skipping numbers.
+ * Deleting a document in the middle or at the end NEVER rolls back or backfills
+ * numbers — new documents always advance beyond max(sequenceFloor, maxUsed).
  */
 export async function getNextAvailableDocumentNumber(
   optionsOrDocType?: 'QUOTATION' | 'BOQ' | NextNumberOptions,
@@ -100,43 +149,14 @@ export async function getNextAvailableDocumentNumber(
     }
   }
 
-  const minFloor = sequenceRecord && sequenceRecord.currentSequence > 0
-    ? sequenceRecord.currentSequence + 1
-    : 1;
+  const maxUsed = usedNumbers.size > 0 ? Math.max(...Array.from(usedNumbers)) : 0;
+  const seqFloor = sequenceRecord && sequenceRecord.currentSequence > 0
+    ? sequenceRecord.currentSequence
+    : 0;
 
-  let nextSeq = minFloor;
-  if (minFloor > 1) {
-    while (usedNumbers.has(nextSeq)) {
-      nextSeq++;
-    }
-  } else if (usedNumbers.size > 0) {
-    const nums = Array.from(usedNumbers);
-    const min = Math.min(...nums);
-    const max = Math.max(...nums);
-
-    if (min > 10) {
-      // Sequence with a starting offset (e.g. legacy documents like PP-67-112)
-      let foundGap = false;
-      for (let i = min; i <= max; i++) {
-        if (!usedNumbers.has(i)) {
-          nextSeq = i;
-          foundGap = true;
-          break;
-        }
-      }
-      if (!foundGap) {
-        nextSeq = max + 1;
-      }
-    } else {
-      // Normal sequence starting from 1 (fills gaps sequentially: 1, 2, 3...)
-      let i = 1;
-      while (usedNumbers.has(i)) {
-        i++;
-      }
-      nextSeq = i;
-    }
-  } else {
-    nextSeq = 1;
+  let nextSeq = Math.max(seqFloor, maxUsed) + 1;
+  while (usedNumbers.has(nextSeq)) {
+    nextSeq++;
   }
 
   const formattedSeq = String(nextSeq).padStart(3, '0');

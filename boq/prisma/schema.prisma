@@ -192,6 +192,8 @@ model DocumentRevision {
 
   // Complete frozen snapshot for 100% data integrity & reproducibility
   snapshotData      String?
+  // Optional Excel-like table header styling (JSON)
+  tableStyleJson    String?
 
   createdById       String
   createdBy         User     @relation("RevisionCreator", fields: [createdById], references: [id])
@@ -208,6 +210,7 @@ model BoqCategory {
   name       String
   orderIndex Int              @default(0)
   subtotal   Float            @default(0.0)
+  styleJson  String?
   createdAt  DateTime         @default(now())
 
   items      BoqItem[]
@@ -232,6 +235,7 @@ model BoqItem {
   unitPrice     Float            @default(0.0)
   amount        Float            @default(0.0)
   notes         String?
+  styleJson     String?
   orderIndex    Int              @default(0)
   createdAt     DateTime         @default(now())
 }

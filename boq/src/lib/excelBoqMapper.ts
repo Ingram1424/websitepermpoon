@@ -1,4 +1,9 @@
 import { ExcelBoqRow, createEmptyExcelRow } from '@/components/ExcelBoqGrid';
+import {
+  parseBoqRowStyle,
+  serializeBoqRowStyle,
+  type BoqRowStyle,
+} from '@/lib/boqStyleUtils';
 
 export interface MappedBoqItem {
   id?: string;
@@ -14,10 +19,12 @@ export interface MappedBoqItem {
   unitPrice: number;
   amount: number;
   notes: string;
+  styleJson?: string | null;
 }
 
 export interface MappedCategory {
   name: string;
+  styleJson?: string | null;
   items: MappedBoqItem[];
 }
 
@@ -47,6 +54,25 @@ export function stripSubItemDash(text: string): string {
   return (text || '').replace(/^\s*[-•]\s*/, '').trim();
 }
 
+function serializeRowStyleFromExcelRow(row: ExcelBoqRow): string | null {
+  return serializeBoqRowStyle({
+    rowBg: row.rowBg,
+    rowText: row.rowText,
+    cellStyles: row.cellStyles,
+  });
+}
+
+function rowStyleFieldsFromJson(raw?: string | null): Pick<ExcelBoqRow, 'rowBg' | 'rowText' | 'cellStyles'> {
+  const parsed: BoqRowStyle = parseBoqRowStyle(raw);
+  const out: Pick<ExcelBoqRow, 'rowBg' | 'rowText' | 'cellStyles'> = {};
+  if (parsed.rowBg) out.rowBg = parsed.rowBg;
+  if (parsed.rowText) out.rowText = parsed.rowText;
+  if (parsed.cellStyles && Object.keys(parsed.cellStyles).length > 0) {
+    out.cellStyles = parsed.cellStyles;
+  }
+  return out;
+}
+
 function buildBoqItem(
   itemNo: number,
   description: string,
@@ -74,6 +100,7 @@ function buildBoqItem(
     unitPrice,
     amount,
     notes: '',
+    styleJson: serializeRowStyleFromExcelRow(row),
   };
 }
 
@@ -131,10 +158,12 @@ export function excelRowsToCategories(rows: ExcelBoqRow[]): MappedCategory[] {
     const catName = g.catRow
       ? stripSubItemDash(g.catRow.description) || `หมวดงานที่ ${gIdx + 1}`
       : 'รายการงานและอุปกรณ์';
+    const catStyleJson = g.catRow ? serializeRowStyleFromExcelRow(g.catRow) : null;
 
     if (g.subItems.length === 0 && g.catRow) {
       return {
         name: catName,
+        styleJson: catStyleJson,
         items: [buildBoqItem(1, catName, g.catRow, 1)],
       };
     }
@@ -154,6 +183,7 @@ export function excelRowsToCategories(rows: ExcelBoqRow[]): MappedCategory[] {
 
     return {
       name: catName,
+      styleJson: catStyleJson,
       items,
     };
   });
@@ -164,7 +194,7 @@ export function excelRowsToCategories(rows: ExcelBoqRow[]): MappedCategory[] {
  * for editing inside ExcelBoqGrid.
  */
 export function categoriesToExcelRows(
-  categories: { name: string; items: Partial<MappedBoqItem>[] }[]
+  categories: { name: string; styleJson?: string | null; items: Partial<MappedBoqItem>[] }[]
 ): ExcelBoqRow[] {
   if (!categories || categories.length === 0) {
     return [createEmptyExcelRow('category'), createEmptyExcelRow('item')];
@@ -198,6 +228,7 @@ export function categoriesToExcelRows(
         quantity: it.quantity ? String(it.quantity) : '',
         materialPrice: it.materialPrice ? String(it.materialPrice) : '',
         laborPrice: it.laborPrice ? String(it.laborPrice) : '',
+        ...rowStyleFieldsFromJson(cat.styleJson || it.styleJson),
       });
     } else {
       const firstIsSelfHeader =
@@ -215,6 +246,7 @@ export function categoriesToExcelRows(
         quantity: headerIt?.quantity ? String(headerIt.quantity) : '',
         materialPrice: headerIt?.materialPrice ? String(headerIt.materialPrice) : '',
         laborPrice: headerIt?.laborPrice ? String(headerIt.laborPrice) : '',
+        ...rowStyleFieldsFromJson(cat.styleJson || headerIt?.styleJson),
       });
 
       const subItemsList = firstIsSelfHeader ? items.slice(1) : items;
@@ -231,6 +263,7 @@ export function categoriesToExcelRows(
           quantity: it.quantity ? String(it.quantity) : '1',
           materialPrice: it.materialPrice ? String(it.materialPrice) : '',
           laborPrice: it.laborPrice ? String(it.laborPrice) : '',
+          ...rowStyleFieldsFromJson(it.styleJson),
         });
       }
     }

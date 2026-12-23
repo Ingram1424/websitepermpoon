@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
+import { isAdminRole } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ function toNum(val: unknown, fallback = 0): number {
 export async function GET() {
   try {
     const currentUser = await getCurrentUser();
-    if (!currentUser || currentUser.role !== 'admin') {
+    if (!currentUser || !isAdminRole(currentUser.role)) {
       return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถสำรองข้อมูลได้' }, { status: 403 });
     }
 
@@ -100,7 +101,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const currentUser = await getCurrentUser();
-    if (!currentUser || currentUser.role !== 'admin') {
+    if (!currentUser || !isAdminRole(currentUser.role)) {
       return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถกู้คืนข้อมูลได้' }, { status: 403 });
     }
 
@@ -429,6 +430,7 @@ export async function POST(request: Request) {
             grandTotal: toNum(r.grandTotal, 0),
             thaiBahtText: optStr(r.thaiBahtText),
             snapshotData: optStr(r.snapshotData),
+            tableStyleJson: optStr(r.tableStyleJson),
           },
           create: {
             id: String(r.id),
@@ -477,6 +479,7 @@ export async function POST(request: Request) {
             grandTotal: toNum(r.grandTotal, 0),
             thaiBahtText: optStr(r.thaiBahtText),
             snapshotData: optStr(r.snapshotData),
+            tableStyleJson: optStr(r.tableStyleJson),
             createdById: resolveUserId(r.createdById),
           },
         });
@@ -496,6 +499,7 @@ export async function POST(request: Request) {
             name: String(cat.name),
             orderIndex: Math.floor(toNum(cat.orderIndex, 0)),
             subtotal: toNum(cat.subtotal, 0),
+            styleJson: optStr(cat.styleJson),
           },
           create: {
             id: String(cat.id),
@@ -503,6 +507,7 @@ export async function POST(request: Request) {
             name: String(cat.name),
             orderIndex: Math.floor(toNum(cat.orderIndex, 0)),
             subtotal: toNum(cat.subtotal, 0),
+            styleJson: optStr(cat.styleJson),
           },
         });
         catIdMap.set(String(cat.id), String(cat.id));
@@ -531,6 +536,7 @@ export async function POST(request: Request) {
             unitPrice: toNum(it.unitPrice, 0),
             amount: toNum(it.amount, 0),
             notes: optStr(it.notes),
+            styleJson: optStr(it.styleJson),
             orderIndex: Math.floor(toNum(it.orderIndex, 0)),
           },
           create: {
@@ -549,6 +555,7 @@ export async function POST(request: Request) {
             unitPrice: toNum(it.unitPrice, 0),
             amount: toNum(it.amount, 0),
             notes: optStr(it.notes),
+            styleJson: optStr(it.styleJson),
             orderIndex: Math.floor(toNum(it.orderIndex, 0)),
           },
         });

@@ -12,12 +12,25 @@ import {
   ListTree,
   FolderPlus,
   Sparkles,
-  Download,
   Calculator,
   Check,
   Undo2,
   Redo2,
+  PaintBucket,
+  Palette,
+  Eraser,
+  GripVertical,
+  ChevronDown,
 } from 'lucide-react';
+import {
+  EXCEL_FILL_SWATCHES,
+  EXCEL_TEXT_SWATCHES,
+  resolveCellStyle,
+  sanitizeHexColor,
+  type BoqCellStyle,
+  type BoqColKey,
+  type BoqTableStyle,
+} from '@/lib/boqStyleUtils';
 
 export interface ExcelBoqRow {
   id: string;
@@ -27,24 +40,20 @@ export interface ExcelBoqRow {
   quantity: string; // keep as string while editing for natural Excel typing
   materialPrice: string;
   laborPrice: string;
+  rowBg?: string;
+  rowText?: string;
+  cellStyles?: Partial<Record<BoqColKey, BoqCellStyle>>;
 }
 
 interface ExcelBoqGridProps {
   rows: ExcelBoqRow[];
   onChange: (rows: ExcelBoqRow[]) => void;
+  tableStyle?: BoqTableStyle;
+  onTableStyleChange?: (next: BoqTableStyle) => void;
   showRowTypeColumn?: boolean;
 }
 
-type ColKey =
-  | 'items'
-  | 'description'
-  | 'unit'
-  | 'quantity'
-  | 'materialPrice'
-  | 'materialAmount'
-  | 'laborPrice'
-  | 'laborAmount'
-  | 'total';
+type ColKey = BoqColKey;
 
 const COLUMNS: {
   key: ColKey;
@@ -89,7 +98,7 @@ function formatMoney(n: number): string {
   return n.toLocaleString('th-TH', { maximumFractionDigits: 2 });
 }
 
-export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
+export function ExcelBoqGrid({ rows, onChange, tableStyle, onTableStyleChange }: ExcelBoqGridProps) {
   const [activeCell, setActiveCell] = useState<{ row: number; col: number }>({ row: 0, col: 1 });
   const [selectionRange, setSelectionRange] = useState<{
     startRow: number;
@@ -100,6 +109,13 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [copiedSum, setCopiedSum] = useState(false);
   const [focusedNumericCell, setFocusedNumericCell] = useState<string | null>(null);
+  const [colorScope, setColorScope] = useState<'cell' | 'row'>('cell');
+  const [customFillHex, setCustomFillHex] = useState('#FFF2CC');
+  const [customTextHex, setCustomTextHex] = useState('#C00000');
+  const [openColorMenu, setOpenColorMenu] = useState<'fill' | 'text' | 'header' | null>(null);
+  const [dragRowIdx, setDragRowIdx] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ index: number; position: 'above' | 'below' } | null>(null);
+  const colorMenuRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -261,7 +277,18 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
   }, [selectionBounds, rows, computedRows]);
 
   useEffect(() => {
-    const closeMenu = () => setContextMenu(null);
+    const closeMenu = (e: MouseEvent) => {
+      setContextMenu(null);
+      if (colorMenuRef.current && !colorMenuRef.current.contains(e.target as Node)) {
+        setOpenColorMenu(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenColorMenu(null);
+        setContextMenu(null);
+      }
+    };
     const stopDragging = () => {
       if (isDraggingRef.current) {
         isDraggingRef.current = false;
@@ -269,9 +296,11 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
       }
     };
     window.addEventListener('click', closeMenu);
+    window.addEventListener('keydown', handleEsc);
     window.addEventListener('mouseup', stopDragging);
     return () => {
       window.removeEventListener('click', closeMenu);
+      window.removeEventListener('keydown', handleEsc);
       window.removeEventListener('mouseup', stopDragging);
     };
   }, []);
@@ -432,6 +461,55 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
     next.splice(target, 0, moved);
     commitRows(next);
     focusCell(target, activeCell.col);
+  };
+
+  const handleRowDragStart = (e: React.DragEvent, rIdx: number) => {
+    setDragRowIdx(rIdx);
+    setDropTarget(null);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(rIdx));
+  };
+
+  const handleRowDragOver = (e: React.DragEvent, rIdx: number) => {
+    if (dragRowIdx === null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const rect = e.currentTarget.getBoundingClientRect();
+    const midY = rect.top + rect.height / 2;
+    const position: 'above' | 'below' = e.clientY < midY ? 'above' : 'below';
+    setDropTarget((prev) =>
+      prev && prev.index === rIdx && prev.position === position ? prev : { index: rIdx, position }
+    );
+  };
+
+  const handleRowDrop = (e: React.DragEvent, targetIdx: number) => {
+    e.preventDefault();
+    const sourceIdx = dragRowIdx;
+    const pos = dropTarget?.index === targetIdx ? dropTarget.position : 'below';
+    setDragRowIdx(null);
+    setDropTarget(null);
+    if (sourceIdx === null || sourceIdx < 0 || sourceIdx >= rows.length) return;
+
+    let insertAt = pos === 'above' ? targetIdx : targetIdx + 1;
+    if (sourceIdx < insertAt) insertAt -= 1;
+    if (insertAt === sourceIdx || insertAt < 0 || insertAt >= rows.length) return;
+
+    const next = [...rows];
+    const [moved] = next.splice(sourceIdx, 1);
+    next.splice(insertAt, 0, moved);
+    commitRows(next);
+    setActiveCell({ row: insertAt, col: activeCell.col });
+    setSelectionRange({
+      startRow: insertAt,
+      startCol: 0,
+      endRow: insertAt,
+      endCol: COLUMNS.length - 1,
+    });
+  };
+
+  const handleRowDragEnd = () => {
+    setDragRowIdx(null);
+    setDropTarget(null);
   };
 
   const toggleRowType = (index: number) => {
@@ -648,34 +726,6 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
     }
   };
 
-  // Export grid rows back to TSV so users can copy directly into Excel
-  const handleCopyAllToClipboard = async () => {
-    const tsv = rows
-      .map((r, i) => {
-        const comp = computedRows[i];
-        return [
-          comp.itemNo,
-          r.description.replace(/\n/g, ' '),
-          r.unit,
-          r.quantity,
-          r.materialPrice,
-          comp.mAmt || '',
-          r.laborPrice,
-          comp.lAmt || '',
-          comp.total || '',
-        ].join('\t');
-      })
-      .join('\n');
-
-    try {
-      await navigator.clipboard.writeText(tsv);
-      setPasteNotice('คัดลอกตารางทั้งหมดเรียบร้อย! นำไปวางใน Excel (Ctrl+V) ได้เลย');
-      setTimeout(() => setPasteNotice(null), 3000);
-    } catch {
-      alert('ไม่สามารถคัดลอกอัตโนมัติได้');
-    }
-  };
-
   const handleCopySum = async () => {
     if (!selectionStats.numericCount) return;
     try {
@@ -685,6 +735,79 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
     } catch {
       // ignore clipboard errors silently
     }
+  };
+
+  const applyColor = (prop: 'bg' | 'text', rawColor: string | undefined) => {
+    if (rows.length === 0) return;
+    const color = rawColor ? sanitizeHexColor(rawColor) : undefined;
+    const minRow = selectionBounds ? selectionBounds.minRow : Math.max(0, Math.min(rows.length - 1, activeCell.row));
+    const maxRow = selectionBounds ? selectionBounds.maxRow : minRow;
+    const minCol = selectionBounds ? selectionBounds.minCol : Math.max(0, Math.min(COLUMNS.length - 1, activeCell.col));
+    const maxCol = selectionBounds ? selectionBounds.maxCol : minCol;
+
+    const fullRowSelected = minCol === 0 && maxCol === COLUMNS.length - 1;
+    const applyToWholeRow = colorScope === 'row' || fullRowSelected;
+
+    const next = rows.map((row, rIdx) => {
+      if (rIdx < minRow || rIdx > maxRow) return row;
+
+      const updatedCellStyles: Partial<Record<BoqColKey, BoqCellStyle>> = {
+        ...(row.cellStyles || {}),
+      };
+
+      if (applyToWholeRow) {
+        // Clear conflicting per-cell overrides for this property so the row color applies cleanly
+        for (const colKey of Object.keys(updatedCellStyles) as BoqColKey[]) {
+          const cur = updatedCellStyles[colKey];
+          if (!cur) continue;
+          const nextCell: BoqCellStyle = { ...cur };
+          delete nextCell[prop];
+          if (!nextCell.bg && !nextCell.text) {
+            delete updatedCellStyles[colKey];
+          } else {
+            updatedCellStyles[colKey] = nextCell;
+          }
+        }
+        return {
+          ...row,
+          ...(prop === 'bg' ? { rowBg: color } : { rowText: color }),
+          cellStyles: Object.keys(updatedCellStyles).length > 0 ? updatedCellStyles : undefined,
+        };
+      }
+
+      for (let c = minCol; c <= maxCol; c++) {
+        const colKey = COLUMNS[c]?.key;
+        if (!colKey) continue;
+        const nextCell: BoqCellStyle = { ...(updatedCellStyles[colKey] || {}) };
+        if (color) {
+          nextCell[prop] = color;
+        } else {
+          delete nextCell[prop];
+        }
+        if (!nextCell.bg && !nextCell.text) {
+          delete updatedCellStyles[colKey];
+        } else {
+          updatedCellStyles[colKey] = nextCell;
+        }
+      }
+
+      return {
+        ...row,
+        cellStyles: Object.keys(updatedCellStyles).length > 0 ? updatedCellStyles : undefined,
+      };
+    });
+
+    commitRows(next);
+  };
+
+  const applyFillColor = (hex: string | undefined) => {
+    if (hex) setCustomFillHex(hex);
+    applyColor('bg', hex);
+  };
+
+  const applyTextColor = (hex: string | undefined) => {
+    if (hex) setCustomTextHex(hex);
+    applyColor('text', hex);
   };
 
   const activeColDef = COLUMNS[activeCell.col] || COLUMNS[1];
@@ -818,15 +941,241 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleCopyAllToClipboard}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-white hover:bg-emerald-50 text-[#107c41] text-xs font-semibold border border-[#107c41]/30 transition"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Copy ไปวางใน Excel
-          </button>
+        {/* Compact Excel-style Color Controls (Fill Bucket + Font Color A + Header Color) */}
+        <div ref={colorMenuRef} className="relative flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {/* Fill Color Popover Button */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenColorMenu((cur) => (cur === 'fill' ? null : 'fill'))}
+              title="สีไฮไลต์พื้นหลังแบบ Excel (คลิกเพื่อเปิดจานสี)"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded bg-white hover:bg-slate-100 border text-xs font-semibold transition ${
+                openColorMenu === 'fill' ? 'border-[#107c41] ring-1 ring-[#107c41]/40' : 'border-slate-300'
+              }`}
+            >
+              <span className="flex flex-col items-center leading-none">
+                <PaintBucket className="w-3.5 h-3.5 text-slate-700" />
+                <span
+                  className="w-4 h-1 rounded-2xs mt-0.5 border border-slate-300/80"
+                  style={{ backgroundColor: customFillHex }}
+                />
+              </span>
+              <ChevronDown className="w-3 h-3 text-slate-500" />
+            </button>
+
+            {openColorMenu === 'fill' && (
+              <div className="absolute right-0 mt-1.5 z-50 w-64 bg-white rounded-xl shadow-xl border border-slate-200 p-3 space-y-2.5 text-[11px]">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800">สีพื้นหลัง (ไฮไลต์)</span>
+                  <div className="inline-flex items-center rounded border border-slate-300 bg-slate-50 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setColorScope('cell')}
+                      className={`px-2 py-0.5 font-semibold transition ${
+                        colorScope === 'cell' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      เฉพาะช่อง
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setColorScope('row')}
+                      className={`px-2 py-0.5 font-semibold border-l border-slate-300 transition ${
+                        colorScope === 'row' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      ทั้งแถว
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-8 gap-1.5">
+                  {EXCEL_FILL_SWATCHES.map((hex) => (
+                    <button
+                      key={`fill-${hex}`}
+                      type="button"
+                      onClick={() => {
+                        applyFillColor(hex);
+                        setOpenColorMenu(null);
+                      }}
+                      title={`เติมสีพื้นหลัง ${hex}`}
+                      style={{ backgroundColor: hex }}
+                      className="w-6 h-6 rounded border border-slate-400/70 hover:scale-110 transition-transform shadow-2xs"
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                  <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-300 bg-white cursor-pointer hover:bg-slate-50 font-medium text-slate-700">
+                    <input
+                      type="color"
+                      value={customFillHex}
+                      onChange={(e) => applyFillColor(e.target.value)}
+                      className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                    />
+                    <span>เลือกสีเอง</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyFillColor(undefined);
+                      setOpenColorMenu(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold"
+                  >
+                    <Eraser className="w-3 h-3" />
+                    ไม่มีสี (ล้างไฮไลต์)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Font Color A Popover Button */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenColorMenu((cur) => (cur === 'text' ? null : 'text'))}
+              title="สีตัวอักษรแบบ Excel (คลิกเพื่อเปิดจานสี)"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded bg-white hover:bg-slate-100 border text-xs font-semibold transition ${
+                openColorMenu === 'text' ? 'border-[#107c41] ring-1 ring-[#107c41]/40' : 'border-slate-300'
+              }`}
+            >
+              <span className="flex flex-col items-center leading-none">
+                <span className="text-[13px] font-bold text-slate-800 leading-none">A</span>
+                <span
+                  className="w-4 h-1 rounded-2xs mt-0.5"
+                  style={{ backgroundColor: customTextHex }}
+                />
+              </span>
+              <ChevronDown className="w-3 h-3 text-slate-500" />
+            </button>
+
+            {openColorMenu === 'text' && (
+              <div className="absolute right-0 mt-1.5 z-50 w-60 bg-white rounded-xl shadow-xl border border-slate-200 p-3 space-y-2.5 text-[11px]">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800">สีตัวอักษร (Font Color)</span>
+                  <div className="inline-flex items-center rounded border border-slate-300 bg-slate-50 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setColorScope('cell')}
+                      className={`px-2 py-0.5 font-semibold transition ${
+                        colorScope === 'cell' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      เฉพาะช่อง
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setColorScope('row')}
+                      className={`px-2 py-0.5 font-semibold border-l border-slate-300 transition ${
+                        colorScope === 'row' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      ทั้งแถว
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {EXCEL_TEXT_SWATCHES.map((hex) => (
+                    <button
+                      key={`text-${hex}`}
+                      type="button"
+                      onClick={() => {
+                        applyTextColor(hex);
+                        setOpenColorMenu(null);
+                      }}
+                      title={`เปลี่ยนสีตัวอักษร ${hex}`}
+                      style={{ backgroundColor: hex }}
+                      className="w-6 h-6 rounded-full border border-slate-400/80 hover:scale-110 transition-transform shadow-2xs"
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                  <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-300 bg-white cursor-pointer hover:bg-slate-50 font-medium text-slate-700">
+                    <input
+                      type="color"
+                      value={customTextHex}
+                      onChange={(e) => applyTextColor(e.target.value)}
+                      className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                    />
+                    <span>เลือกสีเอง</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyTextColor(undefined);
+                      setOpenColorMenu(null);
+                    }}
+                    className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold"
+                  >
+                    อัตโนมัติ (สีดำ)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Table Header Color Popover */}
+          {onTableStyleChange && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenColorMenu((cur) => (cur === 'header' ? null : 'header'))}
+                title="สีหัวตาราง (ใช้ทั้งหน้าเว็บและ PDF)"
+                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded bg-white hover:bg-slate-100 border text-xs font-semibold text-slate-700 transition ${
+                  openColorMenu === 'header' ? 'border-[#107c41] ring-1 ring-[#107c41]/40' : 'border-slate-300'
+                }`}
+              >
+                <Palette className="w-3.5 h-3.5 text-blue-600" />
+                <span>หัวตาราง</span>
+              </button>
+
+              {openColorMenu === 'header' && (
+                <div className="absolute right-0 mt-1.5 z-50 w-52 bg-white rounded-xl shadow-xl border border-slate-200 p-3 space-y-2.5 text-[11px]">
+                  <div className="font-bold text-slate-800">สีหัวตาราง (PDF & เว็บ)</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-600 font-medium">สีพื้นหลังหัวตาราง</span>
+                    <input
+                      type="color"
+                      value={tableStyle?.headerBg || '#2F5597'}
+                      onChange={(e) =>
+                        onTableStyleChange({
+                          ...tableStyle,
+                          headerBg: sanitizeHexColor(e.target.value),
+                        })
+                      }
+                      className="w-7 h-6 p-0 border border-slate-300 rounded bg-white cursor-pointer"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-600 font-medium">สีตัวอักษรหัวตาราง</span>
+                    <input
+                      type="color"
+                      value={tableStyle?.headerText || '#FFFFFF'}
+                      onChange={(e) =>
+                        onTableStyleChange({
+                          ...tableStyle,
+                          headerText: sanitizeHexColor(e.target.value),
+                        })
+                      }
+                      className="w-7 h-6 p-0 border border-slate-300 rounded bg-white cursor-pointer"
+                    />
+                  </div>
+                  {(tableStyle?.headerBg || tableStyle?.headerText) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onTableStyleChange({});
+                        setOpenColorMenu(null);
+                      }}
+                      className="w-full px-2 py-1 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold"
+                    >
+                      รีเซ็ตค่าเริ่มต้น
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -901,7 +1250,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
       <div className={`overflow-x-auto always-scrollbar ${isDragging ? 'select-none' : ''}`}>
         <table className="w-full border-collapse text-xs table-fixed min-w-[960px]">
           <colgroup>
-            <col className="w-9" />
+            <col className="w-11" />
             <col className="w-12" />
             <col className="w-[340px]" />
             <col className="w-16" />
@@ -944,8 +1293,14 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
               })}
             </tr>
 
-            {/* Company Green Quotation Table Header */}
-            <tr className="bg-[#a9d08e] text-black font-bold border-b border-slate-700 text-[11.5px]">
+            {/* Company Quotation Table Header (customizable via Excel color bar) */}
+            <tr
+              className="bg-[#a9d08e] text-black font-bold border-b border-slate-700 text-[11.5px]"
+              style={{
+                ...(tableStyle?.headerBg ? { backgroundColor: tableStyle.headerBg } : {}),
+                ...(tableStyle?.headerText ? { color: tableStyle.headerText } : {}),
+              }}
+            >
               <th className="border-r border-slate-300 bg-[#e9ecef] text-slate-500 font-mono text-[10px]">
                 #
               </th>
@@ -979,13 +1334,19 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                   });
                 }}
                 title="คลิกเพื่อเลือก Total ทั้งคอลัมน์"
-                className="p-1.5 text-center cursor-pointer hover:bg-[#99c47c] transition-colors"
+                className="p-1.5 text-center cursor-pointer hover:opacity-90 transition-opacity"
                 rowSpan={2}
               >
                 Total
               </th>
             </tr>
-            <tr className="bg-[#a9d08e] text-black font-bold border-b border-slate-700 text-[11px]">
+            <tr
+              className="bg-[#a9d08e] text-black font-bold border-b border-slate-700 text-[11px]"
+              style={{
+                ...(tableStyle?.headerBg ? { backgroundColor: tableStyle.headerBg } : {}),
+                ...(tableStyle?.headerText ? { color: tableStyle.headerText } : {}),
+              }}
+            >
               <th className="border-r border-slate-300 bg-[#e9ecef]"></th>
               <th className="border-r border-slate-700 p-1 text-center">Qty / Price</th>
               <th className="border-r border-slate-700 p-1 text-center">Amount</th>
@@ -1020,46 +1381,91 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                 return isAnchor ? 'ring-2 ring-inset ring-[#107c41] bg-[#edf7f0]' : '';
               };
 
-              const cellSelectionStyle = (cIdx: number): React.CSSProperties | undefined => {
-                if (!selectionBounds?.isMulti || !isInRange(cIdx)) return undefined;
-                const shadows: string[] = [];
-                if (rIdx === selectionBounds.minRow) shadows.push('inset 0 2px 0 0 #107c41');
-                if (rIdx === selectionBounds.maxRow) shadows.push('inset 0 -2px 0 0 #107c41');
-                if (cIdx === selectionBounds.minCol) shadows.push('inset 2px 0 0 0 #107c41');
-                if (cIdx === selectionBounds.maxCol) shadows.push('inset -2px 0 0 0 #107c41');
-                return shadows.length > 0 ? { boxShadow: shadows.join(', ') } : undefined;
+              const rowStyleObj = {
+                rowBg: row.rowBg,
+                rowText: row.rowText,
+                cellStyles: row.cellStyles,
               };
+
+              const getCellInlineStyle = (cIdx: number): React.CSSProperties | undefined => {
+                const colKey = COLUMNS[cIdx]?.key;
+                const colorStyle = colKey ? resolveCellStyle(rowStyleObj, colKey) : {};
+                const shadows: string[] = [];
+                if (selectionBounds?.isMulti && isInRange(cIdx)) {
+                  if (rIdx === selectionBounds.minRow) shadows.push('inset 0 2px 0 0 #107c41');
+                  if (rIdx === selectionBounds.maxRow) shadows.push('inset 0 -2px 0 0 #107c41');
+                  if (cIdx === selectionBounds.minCol) shadows.push('inset 2px 0 0 0 #107c41');
+                  if (cIdx === selectionBounds.maxCol) shadows.push('inset -2px 0 0 0 #107c41');
+                }
+                const out: React.CSSProperties = { ...colorStyle };
+                if (shadows.length > 0) out.boxShadow = shadows.join(', ');
+                return Object.keys(out).length > 0 ? out : undefined;
+              };
+
+              const getCellTextStyle = (cIdx: number): React.CSSProperties | undefined => {
+                const colKey = COLUMNS[cIdx]?.key;
+                const colorStyle = colKey ? resolveCellStyle(rowStyleObj, colKey) : {};
+                return colorStyle.color ? { color: colorStyle.color } : undefined;
+              };
+
+              const isDropAbove = dropTarget?.index === rIdx && dropTarget.position === 'above';
+              const isDropBelow = dropTarget?.index === rIdx && dropTarget.position === 'below';
+              const rowBoxShadow = isDropAbove
+                ? 'inset 0 3px 0 0 #107c41'
+                : isDropBelow
+                ? 'inset 0 -3px 0 0 #107c41'
+                : undefined;
 
               return (
                 <tr
                   key={row.id}
+                  onDragOver={(e) => handleRowDragOver(e, rIdx)}
+                  onDrop={(e) => handleRowDrop(e, rIdx)}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setActiveCell({ row: rIdx, col: activeCell.col });
                     setContextMenu({ x: e.clientX, y: e.clientY, rowIndex: rIdx });
                   }}
+                  style={{
+                    ...(row.rowBg ? { backgroundColor: row.rowBg } : {}),
+                    ...(rowBoxShadow ? { boxShadow: rowBoxShadow } : {}),
+                  }}
                   className={`border-b border-slate-200 ${
                     isCat ? 'bg-slate-50/70' : 'bg-white'
-                  } hover:bg-blue-50/20`}
+                  } ${dragRowIdx === rIdx ? 'opacity-45' : ''} hover:bg-blue-50/20`}
                 >
-                  {/* Excel Row Number Header */}
+                  {/* Excel Row Number Header (drag handle ⋮⋮ + click selects entire row) */}
                   <td
-                    onClick={() => focusCell(rIdx, 1)}
-                    title="คลิกขวาเพื่อแทรก/ลบแถว"
-                    className={`border-r border-slate-300 text-center font-mono text-[11px] cursor-pointer ${
+                    draggable
+                    onDragStart={(e) => handleRowDragStart(e, rIdx)}
+                    onDragEnd={handleRowDragEnd}
+                    onClick={() => {
+                      setActiveCell({ row: rIdx, col: 0 });
+                      setSelectionRange({
+                        startRow: rIdx,
+                        startCol: 0,
+                        endRow: rIdx,
+                        endCol: COLUMNS.length - 1,
+                      });
+                    }}
+                    title="จับลากเพื่อสลับตำแหน่งแถว / คลิกเพื่อเลือกทั้งแถว / คลิกขวาเพื่อแทรกหรือลบแถว"
+                    className={`border-r border-slate-300 px-0.5 text-center font-mono text-[11px] cursor-grab active:cursor-grabbing ${
                       isRowActive
                         ? 'bg-[#d3e8da] text-[#0c6132] font-bold'
-                        : 'bg-[#f1f3f5] text-slate-500'
+                        : 'bg-[#f1f3f5] text-slate-500 hover:bg-slate-200'
                     }`}
                   >
-                    {rIdx + 1}
+                    <div className="flex items-center justify-center gap-0.5 select-none">
+                      <GripVertical className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>{rIdx + 1}</span>
+                    </div>
                   </td>
 
                   {/* Col A: Items (Auto Number for Categories) */}
                   <td
                     onMouseDown={(e) => handleCellMouseDown(e, rIdx, 0, true)}
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 0)}
-                    style={cellSelectionStyle(0)}
+                    style={getCellInlineStyle(0)}
                     className={`border-r border-slate-200 p-1 text-center font-mono cursor-cell ${
                       isCat ? 'font-bold text-slate-900' : 'text-slate-300'
                     } ${cellRing(0)}`}
@@ -1071,6 +1477,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                       type="text"
                       readOnly
                       value={comp.itemNo}
+                      style={getCellTextStyle(0)}
                       onFocus={() => handleCellFocus(rIdx, 0)}
                       onKeyDown={(e) => handleKeyDown(e, rIdx, 0)}
                       onPaste={(e) => handleCellPaste(e, rIdx, 0)}
@@ -1082,7 +1489,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                   <td
                     onMouseDown={(e) => handleCellMouseDown(e, rIdx, 1, false)}
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 1)}
-                    style={cellSelectionStyle(1)}
+                    style={getCellInlineStyle(1)}
                     className={`border-r border-slate-200 p-0 align-top ${cellRing(1)}`}
                   >
                     <textarea
@@ -1091,6 +1498,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                       }}
                       rows={Math.max(1, (row.description || '').split('\n').length)}
                       value={row.description}
+                      style={getCellTextStyle(1)}
                       onFocus={() => handleCellFocus(rIdx, 1)}
                       onBlur={() => {
                         if (row.rowType !== 'item') return;
@@ -1119,7 +1527,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                   <td
                     onMouseDown={(e) => handleCellMouseDown(e, rIdx, 2, false)}
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 2)}
-                    style={cellSelectionStyle(2)}
+                    style={getCellInlineStyle(2)}
                     className={`border-r border-slate-200 p-0 ${cellRing(2)}`}
                   >
                     <input
@@ -1129,6 +1537,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                       type="text"
                       list="boq-unit-presets"
                       value={row.unit}
+                      style={getCellTextStyle(2)}
                       onFocus={() => handleCellFocus(rIdx, 2)}
                       onChange={(e) => updateRowField(rIdx, 'unit', e.target.value)}
                       onKeyDown={(e) => handleKeyDown(e, rIdx, 2)}
@@ -1142,7 +1551,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                   <td
                     onMouseDown={(e) => handleCellMouseDown(e, rIdx, 3, false)}
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 3)}
-                    style={cellSelectionStyle(3)}
+                    style={getCellInlineStyle(3)}
                     className={`border-r border-slate-200 p-0 ${cellRing(3)}`}
                   >
                     <input
@@ -1152,6 +1561,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                       type="text"
                       inputMode="decimal"
                       value={row.quantity}
+                      style={getCellTextStyle(3)}
                       onFocus={() => handleCellFocus(rIdx, 3)}
                       onChange={(e) => updateRowField(rIdx, 'quantity', e.target.value)}
                       onKeyDown={(e) => handleKeyDown(e, rIdx, 3)}
@@ -1164,7 +1574,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                   <td
                     onMouseDown={(e) => handleCellMouseDown(e, rIdx, 4, false)}
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 4)}
-                    style={cellSelectionStyle(4)}
+                    style={getCellInlineStyle(4)}
                     className={`border-r border-slate-200 p-0 ${cellRing(4)}`}
                   >
                     <input
@@ -1180,6 +1590,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                           ? formatMoney(comp.mp)
                           : ''
                       }
+                      style={getCellTextStyle(4)}
                       onFocus={() => {
                         handleCellFocus(rIdx, 4);
                         setFocusedNumericCell(`${rIdx}-4`);
@@ -1199,7 +1610,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                   <td
                     onMouseDown={(e) => handleCellMouseDown(e, rIdx, 5, true)}
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 5)}
-                    style={cellSelectionStyle(5)}
+                    style={getCellInlineStyle(5)}
                     className={`border-r border-slate-200 p-0 bg-emerald-50/25 cursor-cell ${cellRing(
                       5
                     )}`}
@@ -1211,6 +1622,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                       type="text"
                       readOnly
                       value={comp.mAmt > 0 ? formatMoney(comp.mAmt) : isCat && !row.quantity ? '' : '-'}
+                      style={getCellTextStyle(5)}
                       onFocus={() => handleCellFocus(rIdx, 5)}
                       onKeyDown={(e) => handleKeyDown(e, rIdx, 5)}
                       className="w-full h-full px-1.5 py-1.5 text-right font-mono text-slate-700 bg-transparent outline-none cursor-cell text-xs select-none"
@@ -1221,7 +1633,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                   <td
                     onMouseDown={(e) => handleCellMouseDown(e, rIdx, 6, false)}
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 6)}
-                    style={cellSelectionStyle(6)}
+                    style={getCellInlineStyle(6)}
                     className={`border-r border-slate-200 p-0 ${cellRing(6)}`}
                   >
                     <input
@@ -1237,6 +1649,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                           ? formatMoney(comp.lp)
                           : ''
                       }
+                      style={getCellTextStyle(6)}
                       onFocus={() => {
                         handleCellFocus(rIdx, 6);
                         setFocusedNumericCell(`${rIdx}-6`);
@@ -1256,7 +1669,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                   <td
                     onMouseDown={(e) => handleCellMouseDown(e, rIdx, 7, true)}
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 7)}
-                    style={cellSelectionStyle(7)}
+                    style={getCellInlineStyle(7)}
                     className={`border-r border-slate-200 p-0 bg-emerald-50/25 cursor-cell ${cellRing(
                       7
                     )}`}
@@ -1268,6 +1681,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                       type="text"
                       readOnly
                       value={comp.lAmt > 0 ? formatMoney(comp.lAmt) : isCat && !row.quantity ? '' : '-'}
+                      style={getCellTextStyle(7)}
                       onFocus={() => handleCellFocus(rIdx, 7)}
                       onKeyDown={(e) => handleKeyDown(e, rIdx, 7)}
                       className="w-full h-full px-1.5 py-1.5 text-right font-mono text-slate-700 bg-transparent outline-none cursor-cell text-xs select-none"
@@ -1278,7 +1692,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                   <td
                     onMouseDown={(e) => handleCellMouseDown(e, rIdx, 8, true)}
                     onMouseEnter={() => handleCellMouseEnter(rIdx, 8)}
-                    style={cellSelectionStyle(8)}
+                    style={getCellInlineStyle(8)}
                     className={`p-0 bg-slate-50/60 cursor-cell ${cellRing(8)}`}
                   >
                     <input
@@ -1288,6 +1702,7 @@ export function ExcelBoqGrid({ rows, onChange }: ExcelBoqGridProps) {
                       type="text"
                       readOnly
                       value={comp.total > 0 ? formatMoney(comp.total) : isCat && !row.quantity ? '' : '-'}
+                      style={getCellTextStyle(8)}
                       onFocus={() => handleCellFocus(rIdx, 8)}
                       onKeyDown={(e) => handleKeyDown(e, rIdx, 8)}
                       className="w-full h-full px-2 py-1.5 text-right font-mono font-bold text-slate-900 bg-transparent outline-none cursor-cell text-xs select-none"

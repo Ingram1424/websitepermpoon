@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { Settings, Save, Download, Database, Building2, CheckCircle2, Image as ImageIcon, PenTool, Upload, Trash2, Hash } from 'lucide-react';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
+import { isAdminRole } from '@/lib/roles';
 
 export default function SettingsPage() {
   const { user, loading } = useAuth();
@@ -48,7 +49,7 @@ export default function SettingsPage() {
   useEffect(() => {
     if (!loading) {
       if (!user) router.replace('/login');
-      else if (user.role !== 'admin') {
+      else if (!isAdminRole(user.role)) {
         alert('เฉพาะ Admin เท่านั้นที่สามารถเข้าถึงการตั้งค่าระบบได้');
         router.replace('/');
       }
@@ -73,7 +74,7 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
-    if (user?.role === 'admin') {
+    if (isAdminRole(user?.role)) {
       Promise.all([
         fetch('/api/settings').then((r) => r.json()),
         loadSequences(),
@@ -207,7 +208,7 @@ export default function SettingsPage() {
     }
   };
 
-  if (loading || user?.role !== 'admin') return <div className="p-8 text-center text-slate-400">กำลังตรวจสอบสิทธิ์...</div>;
+  if (loading || !isAdminRole(user?.role)) return <div className="p-8 text-center text-slate-400">กำลังตรวจสอบสิทธิ์...</div>;
 
   return (
     <div className="flex-1 flex flex-col pb-24">
@@ -568,7 +569,7 @@ export default function SettingsPage() {
             </div>
           </div>
           <p className="text-[11px] text-slate-500">
-            * ตั้งเป็น <code className="font-mono">0</code> เพื่อรันอัตโนมัติจาก 001 (และเติมเลขว่างตามลำดับ) หรือกรอกเลขล่าสุด เช่น <code className="font-mono">50</code> เพื่อให้เอกสารใหม่เริ่มที่ 051
+            * ตั้งเป็น <code className="font-mono">0</code> เพื่อรันอัตโนมัติจาก 001 (รันต่อจากเลขสูงสุดเสมอ ไม่ย้อนกลับไปเติมเลขที่ถูกลบ) หรือกรอกเลขล่าสุด เช่น <code className="font-mono">50</code> เพื่อให้เอกสารใหม่เริ่มที่ 051
           </p>
         </div>
 

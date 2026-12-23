@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma, CI } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { generateDocumentNumber } from '@/lib/sequence';
+import { generateDocumentNumber, recordDocumentSequenceHighWaterMark } from '@/lib/sequence';
 import { calculateDocumentTotals } from '@/lib/calculations';
 import { thaiBahtText } from '@/lib/bahttext';
 import { recordAuditLog } from '@/lib/audit';
@@ -9,6 +9,7 @@ import { parseOptionalDate } from '@/lib/dateUtils';
 import { canManageDocuments } from '@/lib/roles';
 import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
 import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
+import { parseBoqRowStyle, parseBoqTableStyle, serializeBoqRowStyle, serializeBoqTableStyle } from '@/lib/boqStyleUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -317,6 +318,7 @@ export async function POST(request: Request) {
     }
 
     const normalizedAtt = normalizeAttachmentFields(body);
+    const sanitizedTableStyleJson = serializeBoqTableStyle(parseBoqTableStyle(body.tableStyleJson));
 
     // Run transaction to create document and initial Rev.00
     const newDoc = await prisma.$transaction(async (tx) => {
@@ -342,6 +344,11 @@ export async function POST(request: Request) {
           createdById: currentUser.userId,
           updatedById: currentUser.userId,
         },
+      });
+
+      await recordDocumentSequenceHighWaterMark(tx, {
+        docType: documentType as 'QUOTATION' | 'BOQ',
+        documentNumber: doc.documentNumber,
       });
 
       const rev = await tx.documentRevision.create({
@@ -390,6 +397,7 @@ export async function POST(request: Request) {
           vatAmount: totals.vatAmount,
           grandTotal: totals.grandTotal,
           thaiBahtText: totals.thaiBahtText,
+          tableStyleJson: sanitizedTableStyleJson,
           createdById: currentUser.userId,
         },
       });
@@ -399,6 +407,7 @@ export async function POST(request: Request) {
         const catData = categories[cIdx];
         const catItems = catData.items || [];
         let catSubtotal = 0;
+        const catStyleJson = serializeBoqRowStyle(parseBoqRowStyle(catData.styleJson));
 
         const category = await tx.boqCategory.create({
           data: {
@@ -406,6 +415,7 @@ export async function POST(request: Request) {
             name: catData.name || `หมวดงานที่ ${cIdx + 1}`,
             orderIndex: cIdx,
             subtotal: 0,
+            styleJson: catStyleJson,
           },
         });
 
@@ -425,6 +435,7 @@ export async function POST(request: Request) {
           }
 
           catSubtotal += amt;
+          const itemStyleJson = serializeBoqRowStyle(parseBoqRowStyle(item.styleJson));
 
           await tx.boqItem.create({
             data: {
@@ -442,6 +453,7 @@ export async function POST(request: Request) {
               unitPrice: unitPrice,
               amount: amt,
               notes: item.notes || null,
+              styleJson: itemStyleJson,
               orderIndex: iIdx,
             },
           });

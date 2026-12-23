@@ -1,13 +1,24 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { StatusBadge, DocTypeBadge, RevisionBadge } from '@/components/StatusBadge';
-import { parseSitePhotos, parseSitePhotoSections, serializeSitePhotoSections } from '@/lib/photoUtils';
-import { compressImageIfNeeded } from '@/lib/imageCompress';
+import {
+  parseSitePhotoConfig,
+  serializeSitePhotoConfig,
+  type SitePhotoConfig,
+} from '@/lib/photoUtils';
+import {
+  parseBoqRowStyle,
+  parseBoqTableStyle,
+  resolveCellStyle,
+} from '@/lib/boqStyleUtils';
+import { SitePhotoSectionsEditor } from '@/components/SitePhotoSectionsEditor';
+import { DeleteDocumentModal } from '@/components/DeleteDocumentModal';
+import { canDeleteDocumentStatus } from '@/lib/documentRules';
 import { parseAttachments, serializeAttachments, AttachmentItem } from '@/lib/attachmentUtils';
 import { canManageDocuments, canViewCosts, canViewProfit } from '@/lib/roles';
 import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
@@ -49,172 +60,60 @@ export default function DocumentDetailPage() {
 
   // Status Change Dropdown
   const [statusUpdating, setStatusUpdating] = useState(false);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoSaveStatus, setPhotoSaveStatus] = useState<string | null>(null);
+  const photoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [showSystemDetails, setShowSystemDetails] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  useEffect(() => {
+    return () => {
+      if (photoSaveTimerRef.current) clearTimeout(photoSaveTimerRef.current);
+    };
+  }, []);
+
+  const handlePhotoConfigChange = (nextConfig: SitePhotoConfig) => {
     if (!canEditDocument) return;
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
+    const targetRev =
+      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
+      document?.revisions?.[0];
+    if (!targetRev) return;
 
-    setUploadingPhoto(true);
-    try {
-      const uploadedUrls: string[] = [];
-      for (const rawFile of files) {
-        const { file } = await compressImageIfNeeded(rawFile);
-        const formData = new FormData();
-        formData.append('file', file);
-        const res = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData,
-        });
-        if (res.status === 413) {
-          alert(`ไฟล์ "${rawFile.name}" มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับแม้หลังย่อขนาดแล้ว (ไม่เกิน 4 MB)`);
-          continue;
-        }
-        const data = await res.json();
-        if (res.ok && data.url) {
-          uploadedUrls.push(data.url);
-        } else {
-          alert(data.error || `อัปโหลดรูปภาพ "${rawFile.name}" ไม่สำเร็จ`);
-        }
-      }
+    const serialized = serializeSitePhotoConfig(nextConfig);
 
-      if (uploadedUrls.length > 0) {
-        const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
-        const existingSections = parseSitePhotoSections(targetRev?.sitePhotoUrl);
-        const nextSections =
-          existingSections.length > 0
-            ? existingSections.map((sec, idx) =>
-                idx === existingSections.length - 1
-                  ? { ...sec, photos: [...sec.photos, ...uploadedUrls] }
-                  : sec
-              )
-            : [{ title: '', photos: uploadedUrls }];
+    // Update UI immediately so typing captions / changing pages feels instant
+    setDocument((prev: any) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        revisions: (prev.revisions || []).map((r: any) =>
+          r.id === targetRev.id ? { ...r, sitePhotoUrl: serialized } : r
+        ),
+      };
+    });
 
-        const serialized = serializeSitePhotoSections(nextSections);
-
-        // Optimistically update document in memory so scroll position never jumps!
-        setDocument((prev: any) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            revisions: (prev.revisions || []).map((r: any) =>
-              r.id === targetRev?.id ? { ...r, sitePhotoUrl: serialized } : r
-            ),
-          };
-        });
-
+    setPhotoSaveStatus('กำลังบันทึก...');
+    if (photoSaveTimerRef.current) clearTimeout(photoSaveTimerRef.current);
+    photoSaveTimerRef.current = setTimeout(async () => {
+      try {
         const saveRes = await fetch(`/api/documents/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            revisionId: targetRev?.id,
+            revisionId: targetRev.id,
             sitePhotoUrl: serialized,
           }),
         });
         if (saveRes.ok) {
-          await fetchDocument(false); // Silent background refresh
+          setPhotoSaveStatus('บันทึกแล้ว');
+          setTimeout(() => setPhotoSaveStatus((cur) => (cur === 'บันทึกแล้ว' ? null : cur)), 2000);
         } else {
-          alert('ไม่สามารถบันทึกรูปภาพลงเอกสารได้');
-          await fetchDocument(false);
+          setPhotoSaveStatus('บันทึกไม่สำเร็จ');
         }
-      } else {
-        alert('อัปโหลดรูปภาพล้มเหลว');
+      } catch {
+        setPhotoSaveStatus('บันทึกไม่สำเร็จ');
       }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ');
-    } finally {
-      setUploadingPhoto(false);
-      e.target.value = '';
-    }
-  };
-
-  const handleRemoveSpecificPhoto = async (indexToRemove: number) => {
-    if (!canEditDocument) return;
-    if (!confirm('คุณต้องการลบรูปภาพประกอบนี้ใช่หรือไม่?')) return;
-    setUploadingPhoto(true);
-    try {
-      const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
-      const sections = parseSitePhotoSections(targetRev?.sitePhotoUrl);
-      let cursor = 0;
-      const nextSections = sections
-        .map((sec) => ({
-          ...sec,
-          photos: sec.photos.filter(() => cursor++ !== indexToRemove),
-        }))
-        .filter((sec) => sec.photos.length > 0);
-      const serialized = serializeSitePhotoSections(nextSections);
-
-      // Optimistically update in memory
-      setDocument((prev: any) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          revisions: (prev.revisions || []).map((r: any) =>
-            r.id === targetRev?.id ? { ...r, sitePhotoUrl: serialized } : r
-          ),
-        };
-      });
-
-      const saveRes = await fetch(`/api/documents/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          revisionId: targetRev?.id,
-          sitePhotoUrl: serialized,
-        }),
-      });
-      if (saveRes.ok) {
-        await fetchDocument(false);
-      } else {
-        alert('ไม่สามารถลบรูปภาพได้');
-        await fetchDocument(false);
-      }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการลบรูปภาพ');
-    } finally {
-      setUploadingPhoto(false);
-    }
-  };
-
-  const handleRemovePhoto = async () => {
-    if (!confirm('คุณต้องการลบรูปภาพประกอบทั้งหมดใช่หรือไม่?')) return;
-    setUploadingPhoto(true);
-    try {
-      const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
-
-      // Optimistically update in memory
-      setDocument((prev: any) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          revisions: (prev.revisions || []).map((r: any) =>
-            r.id === targetRev?.id ? { ...r, sitePhotoUrl: null } : r
-          ),
-        };
-      });
-
-      const saveRes = await fetch(`/api/documents/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          revisionId: targetRev?.id,
-          sitePhotoUrl: null,
-        }),
-      });
-      if (saveRes.ok) {
-        await fetchDocument(false);
-      } else {
-        alert('ไม่สามารถลบรูปภาพได้');
-        await fetchDocument(false);
-      }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการลบรูปภาพ');
-    } finally {
-      setUploadingPhoto(false);
-    }
+    }, 350);
   };
 
   const handleUploadAttachments = async (fileList: FileList) => {
@@ -441,6 +340,8 @@ export default function DocumentDetailPage() {
   );
   const activeAttachments = parseAttachments(activeRev);
   const isAttachmentOnly = Boolean(activeAttachments.length > 0 && !hasCustomItems);
+  const activeTableStyle = parseBoqTableStyle(activeRev?.tableStyleJson);
+  const activePhotoConfig = parseSitePhotoConfig(activeRev?.sitePhotoUrl);
 
   return (
     <div className="flex-1 flex flex-col pb-20">
@@ -477,17 +378,6 @@ export default function DocumentDetailPage() {
               แก้ไขเอกสาร (รัน Rev ใหม่)
             </Link>}
 
-            {/* Compare Revisions */}
-            {showCosts && (document.revisions || []).length > 1 && (
-              <Link
-                href={`/documents/${id}/compare?revA=${document.revisions[1].id}&revB=${document.revisions[0].id}`}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold border border-slate-300"
-              >
-                <History className="w-4 h-4 text-slate-500" />
-                เปรียบเทียบ Revision
-              </Link>
-            )}
-
             {/* Print / PDF Actions */}
             {isAttachmentOnly ? (
               <>
@@ -520,6 +410,19 @@ export default function DocumentDetailPage() {
                 <Printer className="w-4 h-4" />
                 พิมพ์ / ส่งออก PDF
               </Link>
+            )}
+
+            {/* Delete Draft Only (3-Step Confirmation) */}
+            {canEditDocument && canDeleteDocumentStatus(document.status) && (
+              <button
+                type="button"
+                onClick={() => setShowDeleteModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-xs font-semibold border border-rose-200 transition"
+                title="ลบได้เฉพาะเอกสารร่าง / กำลังจัดทำ (ยืนยัน 3 รอบ)"
+              >
+                <Trash2 className="w-4 h-4" />
+                ลบเอกสารร่าง
+              </button>
             )}
           </div>
         }
@@ -715,28 +618,48 @@ export default function DocumentDetailPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-xs border-collapse">
                   <thead>
-                    <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200">
+                    <tr
+                      className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200"
+                      style={{
+                        ...(activeTableStyle.headerBg ? { backgroundColor: activeTableStyle.headerBg } : {}),
+                        ...(activeTableStyle.headerText ? { color: activeTableStyle.headerText } : {}),
+                      }}
+                    >
                       <th className="p-2.5 text-center w-12">ลำดับ</th>
                       <th className="p-2.5 text-left min-w-[260px]">รายการ / รายละเอียดงาน</th>
                       <th className="p-2.5 text-center w-16">หน่วย</th>
                       <th className="p-2.5 text-right w-16">จำนวน</th>
                       {showCosts && <>
-                        <th className="p-2.5 text-center bg-blue-50 border-l border-blue-200" colSpan={2}>
+                        <th
+                          className={`p-2.5 text-center border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'bg-blue-50 border-blue-200'}`}
+                          colSpan={2}
+                        >
                           Material Charge (ค่าวัสดุ)
                         </th>
-                        <th className="p-2.5 text-center bg-emerald-50 border-l border-emerald-200" colSpan={2}>
+                        <th
+                          className={`p-2.5 text-center border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'bg-emerald-50 border-emerald-200'}`}
+                          colSpan={2}
+                        >
                           Labour Charge (ค่าแรง)
                         </th>
-                        <th className="p-2.5 text-right w-28 border-l border-slate-200">Total (รวมเงิน)</th>
+                        <th className={`p-2.5 text-right w-28 border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'border-slate-200'}`}>
+                          Total (รวมเงิน)
+                        </th>
                       </>}
                     </tr>
-                    <tr className="bg-slate-50 text-slate-600 font-medium border-b border-slate-200 text-[11px]">
+                    <tr
+                      className="bg-slate-50 text-slate-600 font-medium border-b border-slate-200 text-[11px]"
+                      style={{
+                        ...(activeTableStyle.headerBg ? { backgroundColor: activeTableStyle.headerBg } : {}),
+                        ...(activeTableStyle.headerText ? { color: activeTableStyle.headerText } : {}),
+                      }}
+                    >
                       <th colSpan={4}></th>
                       {showCosts && <>
-                        <th className="p-1.5 text-right w-24 bg-blue-50/50 border-l border-blue-200">ราคา/หน่วย</th>
-                        <th className="p-1.5 text-right w-24 bg-blue-50/50">รวมค่าของ</th>
-                        <th className="p-1.5 text-right w-24 bg-emerald-50/50 border-l border-emerald-200">ราคา/หน่วย</th>
-                        <th className="p-1.5 text-right w-24 bg-emerald-50/50">รวมค่าแรง</th>
+                        <th className={`p-1.5 text-right w-24 border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'bg-blue-50/50 border-blue-200'}`}>ราคา/หน่วย</th>
+                        <th className={`p-1.5 text-right w-24 ${activeTableStyle.headerBg ? '' : 'bg-blue-50/50'}`}>รวมค่าของ</th>
+                        <th className={`p-1.5 text-right w-24 border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'bg-emerald-50/50 border-emerald-200'}`}>ราคา/หน่วย</th>
+                        <th className={`p-1.5 text-right w-24 ${activeTableStyle.headerBg ? '' : 'bg-emerald-50/50'}`}>รวมค่าแรง</th>
                         <th></th>
                       </>}
                     </tr>
@@ -745,12 +668,14 @@ export default function DocumentDetailPage() {
                     {(activeRev?.categories || []).map((cat: any, cIdx: number) => {
                       const items = cat.items || [];
                       const catTitle = (cat.name || '').trim();
+                      const catStyle = parseBoqRowStyle(cat.styleJson);
                       const isSingleSelfItem =
                         items.length === 1 &&
                         (!items[0].description?.trim() || items[0].description.trim() === catTitle);
 
                       if (isSingleSelfItem) {
                         const it = items[0];
+                        const itemStyle = parseBoqRowStyle(it.styleJson || cat.styleJson);
                         const matAmt =
                           it.materialAmount !== undefined && it.materialAmount !== null
                             ? it.materialAmount
@@ -761,11 +686,15 @@ export default function DocumentDetailPage() {
                             : (it.quantity || 1) * (it.laborPrice || 0);
 
                         return (
-                          <tr key={cat.id || cIdx} className="hover:bg-slate-50 transition font-semibold text-slate-900">
-                            <td className="p-2.5 text-center font-mono text-slate-900">
+                          <tr
+                            key={cat.id || cIdx}
+                            className="hover:bg-slate-50 transition font-semibold text-slate-900"
+                            style={itemStyle.rowBg ? { backgroundColor: itemStyle.rowBg } : undefined}
+                          >
+                            <td className="p-2.5 text-center font-mono text-slate-900" style={resolveCellStyle(itemStyle, 'items')}>
                               {cIdx + 1}
                             </td>
-                            <td className="p-2.5 font-bold text-slate-900 whitespace-pre-wrap">
+                            <td className="p-2.5 font-bold text-slate-900 whitespace-pre-wrap" style={resolveCellStyle(itemStyle, 'description')}>
                               {catTitle || it.description}
                               {it.specification && (
                                 <div className="font-normal text-slate-600 text-[11px] mt-0.5 whitespace-pre-wrap">
@@ -773,24 +702,24 @@ export default function DocumentDetailPage() {
                                 </div>
                               )}
                             </td>
-                            <td className="p-2.5 text-center font-normal text-slate-600">{it.unit || 'JOB'}</td>
-                            <td className="p-2.5 text-right font-mono font-normal text-slate-800">
+                            <td className="p-2.5 text-center font-normal text-slate-600" style={resolveCellStyle(itemStyle, 'unit')}>{it.unit || 'JOB'}</td>
+                            <td className="p-2.5 text-right font-mono font-normal text-slate-800" style={resolveCellStyle(itemStyle, 'quantity')}>
                               {it.quantity}
                             </td>
                             {showCosts && <>
-                              <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 border-l border-blue-100 text-slate-700">
+                              <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 border-l border-blue-100 text-slate-700" style={resolveCellStyle(itemStyle, 'materialPrice')}>
                                 {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
                               </td>
-                              <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 text-slate-800">
+                              <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'materialAmount')}>
                                 {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
                               </td>
-                              <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 border-l border-emerald-100 text-slate-700">
+                              <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 border-l border-emerald-100 text-slate-700" style={resolveCellStyle(itemStyle, 'laborPrice')}>
                                 {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
                               </td>
-                              <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 text-slate-800">
+                              <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'laborAmount')}>
                                 {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
                               </td>
-                              <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200">
+                              <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200" style={resolveCellStyle(itemStyle, 'total')}>
                                 ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                               </td>
                             </>}
@@ -800,19 +729,23 @@ export default function DocumentDetailPage() {
 
                       return (
                         <React.Fragment key={cat.id || cIdx}>
-                          <tr className="bg-slate-100/80 font-bold text-slate-900 border-t border-b border-slate-200">
-                            <td className="p-2.5 text-center font-mono text-slate-900">
+                          <tr
+                            className="bg-slate-100/80 font-bold text-slate-900 border-t border-b border-slate-200"
+                            style={catStyle.rowBg ? { backgroundColor: catStyle.rowBg } : undefined}
+                          >
+                            <td className="p-2.5 text-center font-mono text-slate-900" style={resolveCellStyle(catStyle, 'items')}>
                               {cIdx + 1}
                             </td>
-                            <td colSpan={showCosts ? 7 : 3} className="p-2.5">
+                            <td colSpan={showCosts ? 7 : 3} className="p-2.5" style={resolveCellStyle(catStyle, 'description')}>
                               {cat.name}
                             </td>
-                            {showCosts && <td className="p-2.5 text-right font-mono text-blue-900">
+                            {showCosts && <td className="p-2.5 text-right font-mono text-blue-900" style={resolveCellStyle(catStyle, 'total')}>
                               ฿{cat.subtotal?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                             </td>}
                           </tr>
 
                           {items.map((it: any) => {
+                            const itemStyle = parseBoqRowStyle(it.styleJson);
                             const matAmt = it.materialAmount !== undefined && it.materialAmount !== null
                               ? it.materialAmount
                               : ((it.quantity || 1) * (it.materialPrice || 0));
@@ -830,11 +763,18 @@ export default function DocumentDetailPage() {
                                 : `- ${rawDesc}`;
 
                             return (
-                              <tr key={it.id} className="hover:bg-slate-50 transition">
-                                <td className="p-2.5 text-center text-slate-400 font-mono">
+                              <tr
+                                key={it.id}
+                                className="hover:bg-slate-50 transition"
+                                style={itemStyle.rowBg ? { backgroundColor: itemStyle.rowBg } : undefined}
+                              >
+                                <td className="p-2.5 text-center text-slate-400 font-mono" style={resolveCellStyle(itemStyle, 'items')}>
                                   {/* Sub-items do not show separate numbering */}
                                 </td>
-                                <td className={`p-2.5 text-slate-900 whitespace-pre-wrap ${isSelfRow ? 'font-bold' : 'font-normal pl-5'}`}>
+                                <td
+                                  className={`p-2.5 text-slate-900 whitespace-pre-wrap ${isSelfRow ? 'font-bold' : 'font-normal pl-5'}`}
+                                  style={resolveCellStyle(itemStyle, 'description')}
+                                >
                                   {displayDesc}
                                   {it.specification && (
                                     <div className="text-slate-500 text-[11px] mt-0.5 pl-2 whitespace-pre-wrap">
@@ -842,24 +782,24 @@ export default function DocumentDetailPage() {
                                     </div>
                                   )}
                                 </td>
-                                <td className="p-2.5 text-center text-slate-600">{it.unit || 'JOB'}</td>
-                                <td className="p-2.5 text-right font-mono text-slate-800">
+                                <td className="p-2.5 text-center text-slate-600" style={resolveCellStyle(itemStyle, 'unit')}>{it.unit || 'JOB'}</td>
+                                <td className="p-2.5 text-right font-mono text-slate-800" style={resolveCellStyle(itemStyle, 'quantity')}>
                                   {it.quantity}
                                 </td>
                                 {showCosts && <>
-                                  <td className="p-2.5 text-right font-mono bg-blue-50/20 border-l border-blue-100 text-slate-700">
+                                  <td className="p-2.5 text-right font-mono bg-blue-50/20 border-l border-blue-100 text-slate-700" style={resolveCellStyle(itemStyle, 'materialPrice')}>
                                     {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
                                   </td>
-                                  <td className="p-2.5 text-right font-mono bg-blue-50/20 text-slate-800">
+                                  <td className="p-2.5 text-right font-mono bg-blue-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'materialAmount')}>
                                     {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
                                   </td>
-                                  <td className="p-2.5 text-right font-mono bg-emerald-50/20 border-l border-emerald-100 text-slate-700">
+                                  <td className="p-2.5 text-right font-mono bg-emerald-50/20 border-l border-emerald-100 text-slate-700" style={resolveCellStyle(itemStyle, 'laborPrice')}>
                                     {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
                                   </td>
-                                  <td className="p-2.5 text-right font-mono bg-emerald-50/20 text-slate-800">
+                                  <td className="p-2.5 text-right font-mono bg-emerald-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'laborAmount')}>
                                     {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
                                   </td>
-                                  <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200">
+                                  <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200" style={resolveCellStyle(itemStyle, 'total')}>
                                     ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                                   </td>
                                 </>}
@@ -1048,98 +988,53 @@ export default function DocumentDetailPage() {
               </div>
             )}
 
-            {/* Attached Photo Section (Site / Equipment Photo) */}
+            {/* Attached Photo Section (Site / Equipment Photo with per-page count, page assignment, inline captions & drawing) */}
             <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-2">
-                <div>
-                  <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider flex items-center gap-2">
-                    <Camera className="w-4 h-4 text-blue-600" />
-                    รูปภาพประกอบหน้างาน / อุปกรณ์ (แนบได้หลายรูป)
-                  </h4>
-                  <p className="text-[11px] text-slate-500">
-                    รูปภาพเหล่านี้จะไปแสดงผลในใบเสนอราคาและเอกสารแนบ PDF อัตโนมัติ
-                  </p>
-                </div>
-
-                {canEditDocument && (
-                <div className="flex items-center gap-2">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{uploadingPhoto ? 'กำลังอัปโหลด...' : '+ เพิ่มรูปภาพ (เลือกได้หลายรูป)'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      disabled={uploadingPhoto}
-                      onChange={handlePhotoUpload}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {parseSitePhotos(activeRev?.sitePhotoUrl).length > 0 && (
-                    <button
-                      type="button"
-                      disabled={uploadingPhoto}
-                      onClick={handleRemovePhoto}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-semibold transition"
-                      title="ลบรูปภาพประกอบทั้งหมด"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>ลบทั้งหมด</span>
-                    </button>
-                  )}
-                </div>
-                )}
-              </div>
-
-              {parseSitePhotoSections(activeRev?.sitePhotoUrl).length > 0 ? (
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
-                  <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-                    <span>ภาพถ่ายหน้างานทั้งหมด ({parseSitePhotos(activeRev?.sitePhotoUrl).length} รูป)</span>
+              {canEditDocument ? (
+                <SitePhotoSectionsEditor
+                  config={activePhotoConfig}
+                  onChange={handlePhotoConfigChange}
+                  savingStatus={photoSaveStatus}
+                />
+              ) : activePhotoConfig.sections.length > 0 ? (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between text-xs text-slate-600 font-semibold border-b border-slate-100 pb-2">
+                    <span className="flex items-center gap-1.5">
+                      <Camera className="w-4 h-4 text-blue-600" />
+                      รูปภาพประกอบหน้างาน ({activePhotoConfig.photosPerPage} รูป/หน้า)
+                    </span>
                     <span className="text-[11px] text-slate-400">คลิกที่รูปเพื่อเปิดดูรูปใหญ่</span>
                   </div>
-                  {(() => {
-                    let globalIdx = 0;
-                    const sections = parseSitePhotoSections(activeRev?.sitePhotoUrl);
-                    return sections.map((sec, sIdx) => (
-                      <div key={sIdx} className="space-y-2">
-                        {sec.title && (
-                          <div className="text-xs font-bold text-slate-800 bg-white px-3 py-1.5 rounded-lg border border-slate-200 inline-block">
-                            {sec.title}
-                          </div>
-                        )}
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                          {sec.photos.map((photoUrl, localIdx) => {
-                            const flatIdx = globalIdx++;
-                            return (
-                              <div key={flatIdx} className="relative group bg-white p-2 rounded-xl border border-slate-200 shadow-2xs hover:shadow-md transition">
-                                <a href={photoUrl} target="_blank" rel="noreferrer" className="block w-full h-36 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
-                                  <img
-                                    src={photoUrl}
-                                    alt={`รูปภาพประกอบ ${flatIdx + 1}`}
-                                    className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
-                                  />
-                                </a>
-                                <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600 px-0.5">
-                                  <span className="font-semibold text-slate-700">รูปที่ {localIdx + 1}</span>
-                                  {canEditDocument && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoveSpecificPhoto(flatIdx)}
-                                      className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                                      title="ลบรูปนี้"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
+                  {activePhotoConfig.sections.map((sec, sIdx) => (
+                    <div key={sIdx} className="space-y-2">
+                      {sec.title && (
+                        <div className="text-xs font-bold text-slate-800 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 inline-block">
+                          {sec.title}
                         </div>
+                      )}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                        {sec.photos.map((photo, pIdx) => (
+                          <div key={pIdx} className="bg-slate-50 p-2 rounded-xl border border-slate-200 space-y-1.5">
+                            <a href={photo.url} target="_blank" rel="noreferrer" className="block w-full h-36 rounded-lg overflow-hidden bg-white border border-slate-200 flex items-center justify-center">
+                              <img
+                                src={photo.url}
+                                alt={photo.caption || `รูปภาพประกอบ ${pIdx + 1}`}
+                                className="w-full h-full object-contain"
+                              />
+                            </a>
+                            {photo.caption && (
+                              <p className="text-[11px] text-slate-700 text-center whitespace-pre-line">{photo.caption}</p>
+                            )}
+                            {photo.pageNumber && (
+                              <div className="text-[10px] text-blue-700 text-center font-semibold">
+                                พิมพ์หน้า {photo.pageNumber}
+                              </div>
+                            )}
+                          </div>
+                        ))}
                       </div>
-                    ));
-                  })()}
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center bg-slate-50/50">
@@ -1147,22 +1042,6 @@ export default function DocumentDetailPage() {
                   <div className="text-xs font-semibold text-slate-700">
                     ยังไม่มีรูปภาพประกอบสำหรับเอกสารนี้
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5 mb-3">
-                    สามารถใส่รูปภาพหน้างาน อุปกรณ์ หรือรูปสถานที่ปฏิบัติงานเพื่อแนบท้ายใบเสนอราคาได้
-                  </p>
-                  {canEditDocument && (
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{uploadingPhoto ? 'กำลังอัปโหลด...' : 'คลิกเพื่อเลือกไฟล์รูปภาพจากเครื่อง'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingPhoto}
-                      onChange={handlePhotoUpload}
-                      className="hidden"
-                    />
-                  </label>
-                  )}
                 </div>
               )}
             </div>
@@ -1303,6 +1182,19 @@ export default function DocumentDetailPage() {
           </div>
         )}
       </div>
+
+      {showDeleteModal && (
+        <DeleteDocumentModal
+          document={document}
+          showCosts={showCosts}
+          onClose={() => setShowDeleteModal(false)}
+          onDeleted={(message) => {
+            setShowDeleteModal(false);
+            alert(message);
+            router.push('/documents');
+          }}
+        />
+      )}
     </div>
   );
 }

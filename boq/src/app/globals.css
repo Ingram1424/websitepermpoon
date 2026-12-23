@@ -129,7 +129,7 @@ input::-ms-clear {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 0;
+    margin: 8mm;
   }
 
   *, *:before, *:after {
@@ -139,23 +139,28 @@ input::-ms-clear {
   }
 
   html, body {
+    display: block !important;
     background-color: #ffffff !important;
     color: #000000 !important;
     font-family: var(--font-main) !important;
     font-size: 13px !important;
     overflow: visible !important;
     height: auto !important;
-    min-height: auto !important;
+    min-height: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
   }
 
   main {
-    height: auto !important;
-    min-height: auto !important;
-    overflow: visible !important;
     display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background-color: #ffffff !important;
   }
 
   html {
@@ -171,13 +176,25 @@ input::-ms-clear {
   }
 
   .print-sheet {
+    display: block !important;
     box-shadow: none !important;
-    margin: 0 auto !important;
-    padding: 5.8mm 5mm 5mm 5mm !important;
-    width: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
     max-width: 100% !important;
-    min-height: 296mm !important;
+    min-height: 0 !important;
+    height: auto !important;
     font-family: 'PermpoonExcelPrint', var(--font-sarabun), 'Cordia New', var(--font-main) !important;
+    box-sizing: border-box !important;
+  }
+
+  .print-sheet.print-sheet-a4 {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 281mm !important;
+    min-height: 281mm !important;
+    max-height: 281mm !important;
+    overflow: hidden !important;
     box-sizing: border-box !important;
   }
 
@@ -186,13 +203,21 @@ input::-ms-clear {
     break-before: page !important;
   }
 
+  .print-avoid-break {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
   table {
+    width: 100% !important;
+    border-collapse: collapse !important;
     page-break-inside: auto;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
   th, td {
+    overflow-wrap: break-word;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }

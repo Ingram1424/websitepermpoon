@@ -24,7 +24,6 @@ import {
   X,
   MapPin,
   Building2,
-  Trash2,
   Edit2,
 } from 'lucide-react';
 import { StatusBadge, RevisionBadge, DocTypeBadge } from '@/components/StatusBadge';
@@ -166,21 +165,6 @@ function DocumentsPageContent() {
         router.push(`/documents/${data.document.id}`);
       } else {
         alert(data.error || 'เกิดข้อผิดพลาดในการทำสำเนา');
-      }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
-    }
-  };
-
-  const handleDeleteDocument = async (docId: string, docNumber: string) => {
-    if (!confirm(`คุณต้องการลบเอกสาร "${docNumber}" ใช่หรือไม่?\n(เมื่อลบแล้ว เลขที่เอกสารนี้จะถูกคืนเข้าระบบและนำมารันต่อเนื่องได้)`)) return;
-    try {
-      const res = await fetch(`/api/documents/${docId}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        fetchDocuments();
-      } else {
-        alert(data.error || 'เกิดข้อผิดพลาดในการลบเอกสาร');
       }
     } catch {
       alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
@@ -370,13 +354,6 @@ function DocumentsPageContent() {
               className="p-1.5 rounded hover:bg-amber-50 text-slate-600 hover:text-amber-600 transition"
             >
               <Copy className="w-4 h-4" />
-            </button>}
-            {canManageDocuments(user?.role || '') && <button
-              onClick={() => handleDeleteDocument(doc.id, doc.documentNumber)}
-              title="ลบเอกสาร"
-              className="p-1.5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition"
-            >
-              <Trash2 className="w-4 h-4" />
             </button>}
           </div>
         </td>

@@ -4,8 +4,9 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
+import { HorizontalScrollTable } from '@/components/HorizontalScrollTable';
 import { UserCog, Plus, CheckCircle, XCircle, X, Edit2, Trash2, Eye, EyeOff, Copy, Check } from 'lucide-react';
-import { canManageCompanySettings, canManageUsers, canViewCustomerDirectory, ROLE_LABELS, ROLES, type Role } from '@/lib/roles';
+import { canManageCompanySettings, canManageUsers, canViewCustomerDirectory, isAdminRole, ROLE_LABELS, ROLES, type Role } from '@/lib/roles';
 
 export default function UsersPage() {
   const { user, loading, refreshUser } = useAuth();
@@ -258,13 +259,22 @@ export default function UsersPage() {
   if (loading || !user || !canManageUsers(user.role)) return <div className="p-8 text-center text-slate-400">กำลังโหลดข้อมูล...</div>;
 
   const isAdmin = canManageCompanySettings(user.role);
-  const selectableRoles = isAdmin ? ROLES : ROLES.filter((item) => item !== 'admin');
+  const selectableRoles = isAdmin ? ROLES : ROLES.filter((item) => !isAdminRole(item));
 
   const roleBadgeClass = (targetRole: string) => {
     switch (targetRole) {
       case 'admin': return 'bg-purple-100 text-purple-800 border border-purple-200';
+      case 'admin_project': return 'bg-indigo-100 text-indigo-800 border border-indigo-200';
       case 'staff': return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
       default: return 'bg-slate-100 text-slate-700 border border-slate-200';
+    }
+  };
+
+  const roleBadgeLabel = (targetRole: string) => {
+    switch (targetRole) {
+      case 'admin': return 'ADMIN';
+      case 'admin_project': return 'ADMIN PROJECT';
+      default: return 'STAFF';
     }
   };
 
@@ -272,7 +282,7 @@ export default function UsersPage() {
     <div className="flex-1 flex flex-col">
       <Header
         title="จัดการบัญชีผู้ใช้งาน (User Management)"
-        subtitle="จัดการบัญชีผู้ใช้ กำหนดสิทธิ์ (Admin / Staff) และตั้งรหัสผ่านใหม่"
+        subtitle="จัดการบัญชีผู้ใช้ กำหนดสิทธิ์ (Admin / Admin Project / Staff) และตั้งรหัสผ่านใหม่"
         actions={
           canManageUsers(user.role) ? (
             <button
@@ -287,7 +297,8 @@ export default function UsersPage() {
       />
 
       <div className="p-6 space-y-4">
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs">
+          <HorizontalScrollTable>
           <table className="w-full text-xs text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
@@ -312,8 +323,8 @@ export default function UsersPage() {
                 users.map((u) => {
                   const isRevealed = Object.prototype.hasOwnProperty.call(revealedPasswords, u.id);
                   const revealedValue = revealedPasswords[u.id];
-                  const canEditTarget = u.id === user.id || (canManageUsers(user.role) && (isAdmin || u.role !== 'admin'));
-                  const canManageTarget = canManageUsers(user.role) && u.id !== user.id && (isAdmin || u.role !== 'admin');
+                  const canEditTarget = u.id === user.id || (canManageUsers(user.role) && (isAdmin || !isAdminRole(u.role)));
+                  const canManageTarget = canManageUsers(user.role) && u.id !== user.id && (isAdmin || !isAdminRole(u.role));
                   return (
                   <tr key={u.id} className="hover:bg-slate-50 transition">
                     <td className="p-3 font-bold text-slate-800">{u.name}</td>
@@ -360,7 +371,7 @@ export default function UsersPage() {
                       <span
                         className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold tracking-wider ${roleBadgeClass(u.role)}`}
                       >
-                        {u.role === 'admin' ? 'ADMIN' : 'STAFF'}
+                        {roleBadgeLabel(u.role)}
                       </span>
                     </td>
                     <td className="p-3 text-center font-mono font-bold text-slate-700">
@@ -423,12 +434,13 @@ export default function UsersPage() {
               )}
             </tbody>
           </table>
+          </HorizontalScrollTable>
         </div>
       </div>
 
       {/* Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full p-6 border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
@@ -542,7 +554,7 @@ export default function UsersPage() {
 
       {/* Edit User Modal */}
       {showEditModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full p-6 border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
@@ -653,7 +665,7 @@ export default function UsersPage() {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">บทบาท (Role)</label>
-                {canManageUsers(user.role) && (isAdmin || editRole !== 'admin') ? (
+                {canManageUsers(user.role) && (isAdmin || !isAdminRole(editRole)) ? (
                   <>
                     <select
                       value={editRole}

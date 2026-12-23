@@ -6,10 +6,15 @@ import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { calculateDocumentTotals } from '@/lib/calculations';
 import {
-  parseSitePhotoSections,
-  serializeSitePhotoSections,
-  type SitePhotoSection,
+  parseSitePhotoConfig,
+  serializeSitePhotoConfig,
+  type SitePhotoConfig,
 } from '@/lib/photoUtils';
+import {
+  parseBoqTableStyle,
+  serializeBoqTableStyle,
+  type BoqTableStyle,
+} from '@/lib/boqStyleUtils';
 import { parseAttachments, AttachmentItem } from '@/lib/attachmentUtils';
 import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
 import { ThaiDateInput } from '@/components/ThaiDateInput';
@@ -33,7 +38,6 @@ import {
   Camera,
   Image as ImageIcon,
   PenTool,
-  FileSpreadsheet,
   Paperclip,
   FileDown,
   ExternalLink,
@@ -41,7 +45,6 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
-import { ExcelImportModal } from '@/components/ExcelImportModal';
 import { ExcelBoqGrid, ExcelBoqRow, createEmptyExcelRow } from '@/components/ExcelBoqGrid';
 import { categoriesToExcelRows, excelRowsToCategories } from '@/lib/excelBoqMapper';
 import { canManageDocuments } from '@/lib/roles';
@@ -60,10 +63,12 @@ interface BoqItemInput {
   unitPrice: number;
   amount: number;
   notes: string;
+  styleJson?: string | null;
 }
 
 interface CategoryInput {
   name: string;
+  styleJson?: string | null;
   items: BoqItemInput[];
 }
 
@@ -163,7 +168,11 @@ export default function EditDocumentPage() {
   const [attnName, setAttnName] = useState('');
   const [contactPerson, setContactPerson] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [photoSections, setPhotoSections] = useState<SitePhotoSection[]>([]);
+  const [photoConfig, setPhotoConfig] = useState<SitePhotoConfig>({
+    photosPerPage: 4,
+    sections: [],
+  });
+  const [tableStyle, setTableStyle] = useState<BoqTableStyle>({});
   const [overheadRate, setOverheadRate] = useState(10.0);
 
   // File Attachments State (up to 20 files, max 4 MB each)
@@ -171,9 +180,6 @@ export default function EditDocumentPage() {
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [creationMode, setCreationMode] = useState<'attachment' | 'table'>('table');
   const [attachmentGrandTotal, setAttachmentGrandTotal] = useState<number | ''>('');
-
-  // Excel Import Modal State
-  const [showExcelModal, setShowExcelModal] = useState(false);
 
   const handleUploadAttachments = async (fileList: FileList) => {
     setUploadingAttachment(true);
@@ -272,7 +278,8 @@ export default function EditDocumentPage() {
           if (rev.attnName) setAttnName(rev.attnName);
           if (rev.contactPerson) setContactPerson(rev.contactPerson);
           if (rev.contactPhone) setContactPhone(rev.contactPhone);
-          if (rev.sitePhotoUrl) setPhotoSections(parseSitePhotoSections(rev.sitePhotoUrl));
+          if (rev.sitePhotoUrl) setPhotoConfig(parseSitePhotoConfig(rev.sitePhotoUrl));
+          if (rev.tableStyleJson) setTableStyle(parseBoqTableStyle(rev.tableStyleJson));
           const parsedAtts = parseAttachments(rev);
           setAttachments(parsedAtts);
           if (rev.overheadRate !== undefined) setOverheadRate(rev.overheadRate);
@@ -322,6 +329,7 @@ export default function EditDocumentPage() {
 
           const formattedCats = (rev.categories || []).map((c: any) => ({
             name: c.name,
+            styleJson: c.styleJson ?? null,
             items: (c.items || []).map((it: any) => ({
               id: it.id,
               itemNo: it.itemNo,
@@ -336,6 +344,7 @@ export default function EditDocumentPage() {
               unitPrice: it.unitPrice || 0,
               amount: it.amount,
               notes: it.notes || '',
+              styleJson: it.styleJson ?? null,
             })),
           }));
           setCategories(formattedCats);
@@ -618,44 +627,6 @@ export default function EditDocumentPage() {
     setCategories(copy);
   };
 
-  const handleImportExcelItems = (
-    importedItems: any[],
-    targetCategoryIdx: number,
-    newCatTitle?: string
-  ) => {
-    let nextCategories: CategoryInput[];
-    if (targetCategoryIdx === -1) {
-      nextCategories = [
-        ...categories,
-        {
-          name: (newCatTitle || '').trim() || `หมวดงานนำเข้าจาก Excel (${new Date().toLocaleDateString('th-TH')})`,
-          items: importedItems.map((it, idx) => ({ ...it, itemNo: idx + 1 })),
-        },
-      ];
-    } else {
-      const copy = [...categories];
-      const curCat = copy[targetCategoryIdx];
-      if (!curCat) return;
-
-      const isCurCatEmpty =
-        curCat.items.length === 1 &&
-        !curCat.items[0].description.trim() &&
-        curCat.items[0].unitPrice === 0;
-
-      if (isCurCatEmpty) {
-        curCat.items = importedItems.map((it, idx) => ({ ...it, itemNo: idx + 1 }));
-      } else {
-        const startNo = curCat.items.length + 1;
-        const renumbered = importedItems.map((it, idx) => ({ ...it, itemNo: startNo + idx }));
-        curCat.items = [...curCat.items, ...renumbered];
-      }
-      nextCategories = copy;
-    }
-
-    setCategories(nextCategories);
-    setExcelRows(categoriesToExcelRows(nextCategories));
-  };
-
   // Live calculation
   const allFlat = categories.flatMap((c) =>
     c.items.map((i) => ({
@@ -752,7 +723,8 @@ export default function EditDocumentPage() {
         attachmentName: attachments[0]?.name || null,
         attachmentSize: attachments[0]?.size ?? null,
         grandTotal: creationMode === 'attachment' ? (Number(attachmentGrandTotal) || 0) : undefined,
-        sitePhotoUrl: serializeSitePhotoSections(photoSections),
+        sitePhotoUrl: serializeSitePhotoConfig(photoConfig),
+        tableStyleJson: serializeBoqTableStyle(tableStyle),
       };
 
       const res = await fetch(`/api/documents/${id}/revisions`, {
@@ -787,7 +759,7 @@ export default function EditDocumentPage() {
   const isFormDirty = Boolean(
     title.trim() !== (document?.title || '').trim() ||
     revisionReason.trim() ||
-    photoSections.some((s) => s.photos.length > 0 || s.title.trim()) ||
+    photoConfig.sections.some((s) => s.photos.length > 0 || s.title.trim()) ||
     JSON.stringify(attachments) !== JSON.stringify(parseAttachments(document?.revisions?.[0]))
   );
 
@@ -1178,26 +1150,31 @@ export default function EditDocumentPage() {
             <div>
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[#107c41]" />
-                ตารางรายการงานและราคาต่อหน่วย (สไตล์ Excel)
+                ตารางรายการและรายละเอียดงาน (BOQ Items — สไตล์ Excel)
               </h2>
               <p className="text-xs text-slate-500">
-                แก้ไขรายการใน {nextRevCode} — พิมพ์ เลื่อนช่องด้วยลูกศร/Tab/Enter และก๊อปปี้จาก Excel มาวางได้ตรงๆ
+                แก้ไขรายการใน {nextRevCode} — พิมพ์ เลื่อนช่องด้วยลูกศร/Tab/Enter ปรับสีช่องหรือทั้งแถวได้เหมือน Excel และคำนวณยอดเงินอัตโนมัติ
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowExcelModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold border border-emerald-300 transition shadow-2xs"
+                onClick={() => setShowTemplateModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold border border-indigo-200 transition shadow-2xs"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                นำเข้าจาก Excel (คัดลอกมาวาง)
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                โหลดจาก Template
               </button>
             </div>
           </div>
 
-          <ExcelBoqGrid rows={excelRows} onChange={handleExcelRowsChange} />
+          <ExcelBoqGrid
+            rows={excelRows}
+            onChange={handleExcelRowsChange}
+            tableStyle={tableStyle}
+            onTableStyleChange={setTableStyle}
+          />
 
           {/* Pricing & VAT Summary Card */}
           <div className="bg-slate-50 p-6 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1786,8 +1763,8 @@ export default function EditDocumentPage() {
             </div>
           </div>
 
-          {/* Grouped Site Photos Section with automatic >4MB image compression */}
-          <SitePhotoSectionsEditor sections={photoSections} onChange={setPhotoSections} />
+          {/* Grouped Site Photos Section with per-page control, page placement, inline captions & drawing */}
+          <SitePhotoSectionsEditor config={photoConfig} onChange={setPhotoConfig} />
         </div>
 
         <ReferenceAttachmentsCard
@@ -2011,14 +1988,6 @@ export default function EditDocumentPage() {
         title={signModalConfig.title}
         onClose={() => setSignModalConfig((prev) => ({ ...prev, isOpen: false }))}
         onSave={signModalConfig.onSave}
-      />
-
-      {/* Excel Import Modal */}
-      <ExcelImportModal
-        isOpen={showExcelModal}
-        onClose={() => setShowExcelModal(false)}
-        onImport={handleImportExcelItems}
-        categories={categories.map((c) => ({ name: c.name }))}
       />
     </div>
   );

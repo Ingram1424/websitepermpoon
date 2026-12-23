@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { generateDocumentNumber } from '@/lib/sequence';
+import { generateDocumentNumber, recordDocumentSequenceHighWaterMark } from '@/lib/sequence';
 import { recordAuditLog } from '@/lib/audit';
 import { canManageDocuments } from '@/lib/roles';
 import { documentAccessWhere } from '@/lib/permissions';
@@ -78,6 +78,11 @@ export async function POST(
         },
       });
 
+      await recordDocumentSequenceHighWaterMark(tx, {
+        docType: sourceDoc.documentType as 'QUOTATION' | 'BOQ',
+        documentNumber: newDocNumber,
+      });
+
       const normalizedAtt = normalizeAttachmentFields({}, sourceRev);
 
       const newRev = await tx.documentRevision.create({
@@ -117,6 +122,7 @@ export async function POST(
           vatAmount: sourceRev.vatAmount,
           grandTotal: sourceRev.grandTotal,
           thaiBahtText: sourceRev.thaiBahtText,
+          tableStyleJson: sourceRev.tableStyleJson,
           createdById: currentUser.userId,
         },
       });
@@ -129,6 +135,7 @@ export async function POST(
             name: cat.name,
             orderIndex: cat.orderIndex,
             subtotal: cat.subtotal,
+            styleJson: cat.styleJson,
           },
         });
 
@@ -142,9 +149,14 @@ export async function POST(
               specification: it.specification,
               unit: it.unit,
               quantity: it.quantity,
+              materialPrice: it.materialPrice,
+              materialAmount: it.materialAmount,
+              laborPrice: it.laborPrice,
+              laborAmount: it.laborAmount,
               unitPrice: it.unitPrice,
               amount: it.amount,
               notes: it.notes,
+              styleJson: it.styleJson,
               orderIndex: it.orderIndex,
             },
           });

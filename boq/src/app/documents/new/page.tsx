@@ -6,9 +6,14 @@ import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { calculateDocumentTotals } from '@/lib/calculations';
 import {
-  serializeSitePhotoSections,
-  type SitePhotoSection,
+  serializeSitePhotoConfig,
+  type SitePhotoConfig,
 } from '@/lib/photoUtils';
+import {
+  parseBoqTableStyle,
+  serializeBoqTableStyle,
+  type BoqTableStyle,
+} from '@/lib/boqStyleUtils';
 import { AttachmentItem } from '@/lib/attachmentUtils';
 import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
 import { ThaiDateInput } from '@/components/ThaiDateInput';
@@ -31,7 +36,6 @@ import {
   Camera,
   Image as ImageIcon,
   PenTool,
-  FileSpreadsheet,
   Paperclip,
   FileDown,
   ExternalLink,
@@ -42,10 +46,8 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
-import { ExcelImportModal } from '@/components/ExcelImportModal';
 import { ExcelBoqGrid, ExcelBoqRow, createEmptyExcelRow } from '@/components/ExcelBoqGrid';
 import { categoriesToExcelRows, excelRowsToCategories } from '@/lib/excelBoqMapper';
-import type { ParsedXlsxCategory, ParsedXlsxMetadata } from '@/lib/xlsxReader';
 import { canManageDocuments, canManageProjects } from '@/lib/roles';
 
 interface BoqItemInput {
@@ -62,10 +64,12 @@ interface BoqItemInput {
   unitPrice: number;
   amount: number;
   notes: string;
+  styleJson?: string | null;
 }
 
 interface CategoryInput {
   name: string;
+  styleJson?: string | null;
   items: BoqItemInput[];
 }
 
@@ -161,16 +165,17 @@ function NewDocumentForm() {
   const [attnName, setAttnName] = useState('ผู้จัดการฝ่ายวิศวกรรม');
   const [contactPerson, setContactPerson] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [photoSections, setPhotoSections] = useState<SitePhotoSection[]>([]);
+  const [photoConfig, setPhotoConfig] = useState<SitePhotoConfig>({
+    photosPerPage: 4,
+    sections: [],
+  });
+  const [tableStyle, setTableStyle] = useState<BoqTableStyle>({});
 
   // File Attachments State (up to 20 files, max 4 MB each)
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [creationMode, setCreationMode] = useState<'attachment' | 'table'>('table');
   const [attachmentGrandTotal, setAttachmentGrandTotal] = useState<number | ''>('');
-
-  // Excel Import Modal State
-  const [showExcelModal, setShowExcelModal] = useState(false);
 
   // Quick Add Customer Modal State
   const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
@@ -457,6 +462,7 @@ function NewDocumentForm() {
       }
       const cats = (rev.categories || []).map((cat: any) => ({
         name: cat.name || 'หมวดงาน',
+        styleJson: cat.styleJson ?? null,
         items: (cat.items || []).map((it: any, idx: number) => {
           const q = Number(it.quantity) || 1;
           const mp = Number(it.materialPrice) || 0;
@@ -476,12 +482,16 @@ function NewDocumentForm() {
             unitPrice: mp + lp,
             amount: Number(it.amount) || mAmt + lAmt,
             notes: it.notes || '',
+            styleJson: it.styleJson ?? null,
           };
         }),
       }));
       if (cats.length > 0) {
         setCategories(cats);
         setExcelRows(categoriesToExcelRows(cats));
+      }
+      if (rev.tableStyleJson !== undefined) {
+        setTableStyle(parseBoqTableStyle(rev.tableStyleJson));
       }
       if (!title.trim() && doc.title) setTitle(doc.title);
       if (!customerName.trim() && (doc.customerName || doc.customer?.name)) {
@@ -533,49 +543,6 @@ function NewDocumentForm() {
       alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
     } finally {
       setSavingTemplate(false);
-    }
-  };
-
-  // Import Structured .xlsx Workbook (Categories + Optional Header Metadata)
-  const handleImportXlsxWorkbook = (
-    importedCats: ParsedXlsxCategory[],
-    metadata: ParsedXlsxMetadata,
-    shouldApplyMeta: boolean
-  ) => {
-    const formatted: CategoryInput[] = importedCats.map((cat) => ({
-      name: cat.name,
-      items: cat.items.map((it, idx) => ({
-        itemNo: idx + 1,
-        description: it.description,
-        specification: it.specification || '',
-        unit: it.unit || 'JOB',
-        quantity: it.quantity || 1,
-        materialPrice: it.materialPrice || 0,
-        materialAmount: it.materialAmount || 0,
-        laborPrice: it.laborPrice || 0,
-        laborAmount: it.laborAmount || 0,
-        unitPrice: it.unitPrice || 0,
-        amount: it.amount || 0,
-        notes: it.notes || '',
-      })),
-    }));
-    if (formatted.length > 0) {
-      setCategories(formatted);
-      setExcelRows(categoriesToExcelRows(formatted));
-    }
-    if (shouldApplyMeta && metadata) {
-      if (metadata.title) setTitle(metadata.title);
-      if (metadata.customerName) setCustomerName(metadata.customerName);
-      if (metadata.customerAddress) setCustomerAddress(metadata.customerAddress);
-      if (metadata.workingLocation) setWorkingLocation(metadata.workingLocation);
-      if (metadata.attnName) setAttnName(metadata.attnName);
-      if (metadata.preparedBy) setPreparedBy(metadata.preparedBy);
-      if (metadata.contactPhone) setContactPhone(metadata.contactPhone);
-      if (metadata.notes) setNotes(metadata.notes);
-      if (metadata.paymentTerms) setPaymentTerms(metadata.paymentTerms);
-      if (metadata.contractYears && metadata.contractYears >= 1) {
-        setContractYears(metadata.contractYears);
-      }
     }
   };
 
@@ -661,6 +628,7 @@ function NewDocumentForm() {
       if (Array.isArray(parsed) && parsed.length > 0) {
         const formatted = parsed.map((cat: any, cIdx: number) => ({
           name: cat.name || `หมวดงานที่ ${cIdx + 1}`,
+          styleJson: cat.styleJson ?? null,
           items: (cat.items || []).map((it: any, iIdx: number) => ({
             itemNo: iIdx + 1,
             description: it.description || '',
@@ -674,6 +642,7 @@ function NewDocumentForm() {
             unitPrice: Number(it.unitPrice) || 0,
             amount: (Number(it.quantity) || 1) * (Number(it.unitPrice) || 0),
             notes: it.notes || '',
+            styleJson: it.styleJson ?? null,
           })),
         }));
         setCategories(formatted);
@@ -806,44 +775,6 @@ function NewDocumentForm() {
     setCategories(copy);
   };
 
-  const handleImportExcelItems = (
-    importedItems: any[],
-    targetCategoryIdx: number,
-    newCatTitle?: string
-  ) => {
-    let nextCategories: CategoryInput[];
-    if (targetCategoryIdx === -1) {
-      nextCategories = [
-        ...categories,
-        {
-          name: (newCatTitle || '').trim() || `หมวดงานนำเข้าจาก Excel (${new Date().toLocaleDateString('th-TH')})`,
-          items: importedItems.map((it, idx) => ({ ...it, itemNo: idx + 1 })),
-        },
-      ];
-    } else {
-      const copy = [...categories];
-      const curCat = copy[targetCategoryIdx];
-      if (!curCat) return;
-
-      const isCurCatEmpty =
-        curCat.items.length === 1 &&
-        !curCat.items[0].description.trim() &&
-        curCat.items[0].unitPrice === 0;
-
-      if (isCurCatEmpty) {
-        curCat.items = importedItems.map((it, idx) => ({ ...it, itemNo: idx + 1 }));
-      } else {
-        const startNo = curCat.items.length + 1;
-        const renumbered = importedItems.map((it, idx) => ({ ...it, itemNo: startNo + idx }));
-        curCat.items = [...curCat.items, ...renumbered];
-      }
-      nextCategories = copy;
-    }
-
-    setCategories(nextCategories);
-    setExcelRows(categoriesToExcelRows(nextCategories));
-  };
-
   // Live calculation
   const allFlat = categories.flatMap((c) =>
     c.items.map((i) => ({
@@ -901,7 +832,8 @@ function NewDocumentForm() {
         attnName: attnName.trim() || null,
         contactPerson: contactPerson.trim() || null,
         contactPhone: contactPhone.trim() || null,
-        sitePhotoUrl: serializeSitePhotoSections(photoSections),
+        sitePhotoUrl: serializeSitePhotoConfig(photoConfig),
+        tableStyleJson: serializeBoqTableStyle(tableStyle),
         attachments,
         attachmentUrl: attachments[0]?.url || null,
         attachmentName: attachments[0]?.name || null,
@@ -962,7 +894,7 @@ function NewDocumentForm() {
   const isFormDirty = Boolean(
     title.trim() ||
     isCustomDocNumber ||
-    photoSections.some((s) => s.photos.length > 0 || s.title.trim()) ||
+    photoConfig.sections.some((s) => s.photos.length > 0 || s.title.trim()) ||
     attachments.length > 0 ||
     excelRows.some((r) => {
       const description = r.description.trim();
@@ -1031,6 +963,7 @@ function NewDocumentForm() {
             contractYears,
             documentDate,
             excelRows,
+            tableStyle,
           })
         );
       } catch {}
@@ -1057,6 +990,7 @@ function NewDocumentForm() {
     contractYears,
     documentDate,
     excelRows,
+    tableStyle,
   ]);
 
   const handleRestoreDraft = () => {
@@ -1083,6 +1017,9 @@ function NewDocumentForm() {
       if (Array.isArray(d.excelRows) && d.excelRows.length > 0) {
         setExcelRows(d.excelRows);
         setCategories(excelRowsToCategories(d.excelRows));
+      }
+      if (d.tableStyle) {
+        setTableStyle(parseBoqTableStyle(d.tableStyle));
       }
       setSavedDraftMeta(null);
     } catch {}
@@ -1501,7 +1438,7 @@ function NewDocumentForm() {
                 ตารางรายการและรายละเอียดงาน (BOQ Items — สไตล์ Excel)
               </h2>
               <p className="text-xs text-slate-500">
-                พิมพ์ เลื่อนช่องด้วยลูกศร/Tab/Enter ก๊อปปี้จาก Excel มาวางได้ตรงๆ และคำนวณยอดเงินอัตโนมัติ
+                พิมพ์ เลื่อนช่องด้วยลูกศร/Tab/Enter ปรับสีช่องหรือทั้งแถวได้เหมือน Excel และคำนวณยอดเงินอัตโนมัติ
               </p>
             </div>
 
@@ -1533,18 +1470,15 @@ function NewDocumentForm() {
                 <BookmarkPlus className="w-3.5 h-3.5 text-amber-600" />
                 บันทึกเป็น Template
               </button>
-              <button
-                type="button"
-                onClick={() => setShowExcelModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-2xs"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                นำเข้าจาก Excel (.xlsx / วางข้อมูล)
-              </button>
             </div>
           </div>
 
-          <ExcelBoqGrid rows={excelRows} onChange={handleExcelRowsChange} />
+          <ExcelBoqGrid
+            rows={excelRows}
+            onChange={handleExcelRowsChange}
+            tableStyle={tableStyle}
+            onTableStyleChange={setTableStyle}
+          />
 
           {/* Pricing & VAT Summary Card */}
           <div className="bg-slate-50 p-6 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -2144,8 +2078,8 @@ function NewDocumentForm() {
             </div>
           </div>
 
-          {/* Grouped Site Photos Section with automatic >4MB image compression */}
-          <SitePhotoSectionsEditor sections={photoSections} onChange={setPhotoSections} />
+          {/* Grouped Site Photos Section with per-page control, page placement, inline captions & drawing */}
+          <SitePhotoSectionsEditor config={photoConfig} onChange={setPhotoConfig} />
         </div>
 
         <ReferenceAttachmentsCard
@@ -2645,14 +2579,6 @@ function NewDocumentForm() {
         </div>
       )}
 
-      {/* Excel Import Modal */}
-      <ExcelImportModal
-        isOpen={showExcelModal}
-        onClose={() => setShowExcelModal(false)}
-        onImport={handleImportExcelItems}
-        onImportWorkbook={handleImportXlsxWorkbook}
-        categories={categories.map((c) => ({ name: c.name }))}
-      />
     </div>
   );
 }

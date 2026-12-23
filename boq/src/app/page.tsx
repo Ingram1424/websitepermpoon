@@ -28,9 +28,8 @@ import {
   Calendar,
   MapPin,
   X,
-  Trash2,
 } from 'lucide-react';
-import { canManageDocuments, canManageProjects, canViewCosts, canViewCustomerDirectory } from '@/lib/roles';
+import { canManageDocuments, canManageProjects, canViewCosts, canViewCustomerDirectory, isAdminRole } from '@/lib/roles';
 
 export default function DashboardPage() {
   const { user, loading } = useAuth();
@@ -171,7 +170,7 @@ export default function DashboardPage() {
       }
 
       // If admin, load users list once for filtering
-      if (user?.role === 'admin' && usersList.length === 0) {
+      if (isAdminRole(user?.role) && usersList.length === 0) {
         fetch('/api/users')
           .then((r) => r.json())
           .then((d) => setUsersList(d.users || []))
@@ -286,21 +285,6 @@ export default function DashboardPage() {
       alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
     } finally {
       setActionLoading(null);
-    }
-  };
-
-  const handleDeleteDocument = async (docId: string, docNumber: string) => {
-    if (!confirm(`คุณต้องการลบเอกสาร "${docNumber}" ใช่หรือไม่?\n(เมื่อลบแล้ว เลขที่เอกสารนี้จะถูกคืนเข้าระบบและนำมารันต่อเนื่องได้)`)) return;
-    try {
-      const res = await fetch(`/api/documents/${docId}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        loadData();
-      } else {
-        alert(data.error || 'เกิดข้อผิดพลาดในการลบเอกสาร');
-      }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
     }
   };
 
@@ -420,7 +404,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Admin-only: Employee Sales & Document Breakdown */}
-        {user.role === 'admin' && staffBreakdown.length > 0 && (
+        {isAdminRole(user.role) && staffBreakdown.length > 0 && (
           <div className="bg-white p-4 rounded-xl border border-purple-200/80 shadow-xs space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
@@ -581,7 +565,7 @@ export default function DashboardPage() {
             </div>}
 
             {/* If Admin: can filter by specific staff */}
-            {user.role === 'admin' && usersList.length > 0 && (
+            {isAdminRole(user.role) && usersList.length > 0 && (
               <select
                 value={staffFilter}
                 onChange={(e) => setStaffFilter(e.target.value)}
@@ -866,16 +850,6 @@ export default function DashboardPage() {
                             >
                               <Printer className="w-4 h-4" />
                             </Link>
-
-                            {/* Delete Document */}
-                            {canManageDocuments(user.role) && <button
-                              type="button"
-                              onClick={() => handleDeleteDocument(doc.id, doc.documentNumber)}
-                              title="ลบเอกสาร"
-                              className="p-1.5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>}
                           </div>
                         </td>
                       </tr>

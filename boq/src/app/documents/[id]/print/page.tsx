@@ -5,7 +5,17 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Printer, ArrowLeft, FileText, ExternalLink, Download } from 'lucide-react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { parseSitePhotoSections, paginatePhotoSections } from '@/lib/photoUtils';
+import { parseSitePhotoConfig, paginatePhotoConfig } from '@/lib/photoUtils';
+import { paginateBoqCategories } from '@/lib/boqPagination';
+import {
+  parseBoqRowStyle,
+  parseBoqTableStyle,
+  resolveCellStyle,
+  type BoqColKey,
+  type BoqRowStyle,
+  type BoqTableStyle,
+} from '@/lib/boqStyleUtils';
+import { formatPrintFilename } from '@/lib/documentRules';
 import { parseAttachments, serializeAttachments, AttachmentItem } from '@/lib/attachmentUtils';
 import { useAuth } from '@/context/AuthContext';
 import { canManageDocuments } from '@/lib/roles';
@@ -47,11 +57,13 @@ function QuotationHeaderBlock({
   document,
   activeRev,
   formattedDocDate,
+  pageInfo,
 }: {
   company: any;
   document: any;
   activeRev: any;
   formattedDocDate: string;
+  pageInfo?: { current: number; total: number };
 }) {
   const logoSrc =
     company.logoUrl && company.logoUrl !== '/logo.png' ? company.logoUrl : '/logo-icon.png';
@@ -73,9 +85,9 @@ function QuotationHeaderBlock({
   return (
     <>
       {/* Top Banner: Navy QUOTATION Box | PP Logo | Company Info */}
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-3">
         <div
-          className="bg-[#002060] text-white w-[68mm] h-[27.5mm] px-4 flex flex-col items-center justify-center text-center shrink-0"
+          className="bg-[#002060] text-white w-[62mm] h-[26mm] px-4 flex flex-col items-center justify-center text-center shrink-0"
           style={{
             backgroundColor: '#002060',
             WebkitPrintColorAdjust: 'exact',
@@ -164,9 +176,16 @@ function QuotationHeaderBlock({
               </span>
             </div>
           </div>
-          <div className="flex items-baseline gap-6 pt-2">
-            <span className="font-bold shrink-0">โทร.</span>
-            <span className="font-normal text-black">{contactTel}</span>
+          <div className="flex items-baseline justify-between gap-2 pt-2">
+            <div className="flex items-baseline gap-6">
+              <span className="font-bold shrink-0">โทร.</span>
+              <span className="font-normal text-black">{contactTel}</span>
+            </div>
+            {pageInfo && pageInfo.total > 1 && (
+              <span className="text-[9.5px] font-bold text-slate-700 shrink-0 whitespace-nowrap">
+                หน้า {pageInfo.current} / {pageInfo.total}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -178,91 +197,104 @@ function QuotationTableColGroup() {
   return (
     <colgroup>
       <col style={{ width: '5.5%' }} />
-      <col style={{ width: '40.5%' }} />
+      <col style={{ width: '38.5%' }} />
       <col style={{ width: '6.5%' }} />
-      <col style={{ width: '6.8%' }} />
-      <col style={{ width: '7.2%' }} />
-      <col style={{ width: '8.1%' }} />
-      <col style={{ width: '7.2%' }} />
-      <col style={{ width: '8.1%' }} />
-      <col style={{ width: '10.1%' }} />
+      <col style={{ width: '6.5%' }} />
+      <col style={{ width: '7.5%' }} />
+      <col style={{ width: '8.2%' }} />
+      <col style={{ width: '7.5%' }} />
+      <col style={{ width: '8.2%' }} />
+      <col style={{ width: '11.6%' }} />
     </colgroup>
   );
 }
 
-function QuotationTableHeader() {
-  const headerCellStyle = {
-    backgroundColor: '#2F5597',
-    WebkitPrintColorAdjust: 'exact' as const,
-    printColorAdjust: 'exact' as const,
+function getPrintCellStyle(rowStyle: BoqRowStyle | undefined, colKey: BoqColKey): React.CSSProperties {
+  const resolved = resolveCellStyle(rowStyle, colKey);
+  if (!resolved.backgroundColor && !resolved.color) return {};
+  return {
+    ...resolved,
+    WebkitPrintColorAdjust: 'exact',
+    printColorAdjust: 'exact',
+  };
+}
+
+function QuotationTableHeader({ tableStyle }: { tableStyle?: BoqTableStyle }) {
+  const headerBg = tableStyle?.headerBg || '#2F5597';
+  const headerText = tableStyle?.headerText || '#FFFFFF';
+  const headerCellStyle: React.CSSProperties = {
+    backgroundColor: headerBg,
+    color: headerText,
+    WebkitPrintColorAdjust: 'exact',
+    printColorAdjust: 'exact',
   };
   return (
     <thead>
-      <tr className="bg-[#2F5597] text-white font-bold text-center text-[10.5px]" style={headerCellStyle}>
+      <tr className="font-bold text-center text-[10.5px]" style={headerCellStyle}>
         <th
           rowSpan={2}
-          className="border border-white/60 border-l-black border-t-black p-1 bg-[#2F5597] whitespace-nowrap"
+          className="border border-white/60 border-l-black border-t-black p-1 whitespace-nowrap"
           style={headerCellStyle}
         >
           ลำดับ
         </th>
         <th
           rowSpan={2}
-          className="border border-white/60 border-t-black p-1 text-center bg-[#2F5597] whitespace-nowrap"
+          className="border border-white/60 border-t-black p-1 text-center whitespace-nowrap"
           style={headerCellStyle}
         >
           รายการ
         </th>
         <th
           rowSpan={2}
-          className="border border-white/60 border-t-black p-1 text-center bg-[#2F5597] whitespace-nowrap"
+          className="border border-white/60 border-t-black p-1 text-center whitespace-nowrap"
           style={headerCellStyle}
         >
           หน่วย
         </th>
         <th
           rowSpan={2}
-          className="border border-white/60 border-t-black p-1 text-center bg-[#2F5597] whitespace-nowrap"
+          className="border border-white/60 border-t-black p-1 text-center whitespace-nowrap"
           style={headerCellStyle}
         >
           จำนวน
         </th>
         <th
           colSpan={2}
-          className="border border-white/60 border-t-black p-0.5 text-center bg-[#2F5597] whitespace-nowrap"
+          className="border border-white/60 border-t-black p-0.5 text-center whitespace-nowrap"
           style={headerCellStyle}
         >
           Material Charge
         </th>
         <th
           colSpan={2}
-          className="border border-white/60 border-t-black p-0.5 text-center bg-[#2F5597] whitespace-nowrap"
+          className="border border-white/60 border-t-black p-0.5 text-center whitespace-nowrap"
           style={headerCellStyle}
         >
           Labour Charge
         </th>
         <th
           rowSpan={2}
-          className="border border-white/60 border-r-black border-t-black p-1 text-center bg-[#2F5597] whitespace-nowrap"
+          className="border border-white/60 border-r-black border-t-black p-1 text-center whitespace-nowrap"
           style={headerCellStyle}
         >
           Total
         </th>
       </tr>
       <tr
-        className="bg-[#2F5597] text-white font-bold text-center text-[10px]"
+        className="font-bold text-center text-[10px]"
         style={headerCellStyle}
       >
-        <th className="border border-white/60 border-b-black p-0.5 bg-[#2F5597] whitespace-nowrap" style={headerCellStyle}>
+        <th className="border border-white/60 border-b-black p-0.5 whitespace-nowrap" style={headerCellStyle}>
           Qty / Price
         </th>
-        <th className="border border-white/60 border-b-black p-0.5 bg-[#2F5597] whitespace-nowrap" style={headerCellStyle}>
+        <th className="border border-white/60 border-b-black p-0.5 whitespace-nowrap" style={headerCellStyle}>
           Amount
         </th>
-        <th className="border border-white/60 border-b-black p-0.5 bg-[#2F5597] whitespace-nowrap" style={headerCellStyle}>
+        <th className="border border-white/60 border-b-black p-0.5 whitespace-nowrap" style={headerCellStyle}>
           Qty/ Price
         </th>
-        <th className="border border-white/60 border-b-black p-0.5 bg-[#2F5597] whitespace-nowrap" style={headerCellStyle}>
+        <th className="border border-white/60 border-b-black p-0.5 whitespace-nowrap" style={headerCellStyle}>
           Amount
         </th>
       </tr>
@@ -286,6 +318,7 @@ function DocumentPrintContent() {
   const [printView, setPrintView] = useState<'attachment' | 'form'>('form');
   const [selectedAttIdx, setSelectedAttIdx] = useState(0);
   const [uploadingAtt, setUploadingAtt] = useState(false);
+  const [printFilename, setPrintFilename] = useState('');
 
   useEffect(() => {
     Promise.all([
@@ -301,6 +334,9 @@ function DocumentPrintContent() {
         const doc = docRes.data?.document;
         setDocument(doc);
         setSettings(settsRes.data?.settings);
+        if (doc) {
+          setPrintFilename(formatPrintFilename(doc.documentNumber, doc.title));
+        }
 
         if (doc) {
           let rev = doc.revisions?.[0];
@@ -337,6 +373,22 @@ function DocumentPrintContent() {
       })
       .finally(() => setFetching(false));
   }, [id, revId, viewParam, attIdxParam]);
+
+  useEffect(() => {
+    if (!printFilename) return;
+    const prevTitle = window.document.title;
+    window.document.title = printFilename;
+    return () => {
+      window.document.title = prevTitle;
+    };
+  }, [printFilename]);
+
+  const handlePrint = () => {
+    const resolvedTitle =
+      printFilename.trim() || formatPrintFilename(document?.documentNumber, document?.title);
+    window.document.title = resolvedTitle;
+    window.print();
+  };
 
   useEffect(() => {
     // Ensure parent <main> element background stays slate-200 so scrolling remains uniform
@@ -420,7 +472,7 @@ function DocumentPrintContent() {
             <Link href={`/documents/${document.id}`} className="inline-flex items-center gap-2 text-sm text-blue-700">
               <ArrowLeft className="h-4 w-4" /> กลับไปยังเอกสาร
             </Link>
-            <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded bg-blue-700 px-4 py-2 text-sm font-semibold text-white">
+            <button type="button" onClick={handlePrint} className="inline-flex items-center gap-2 rounded bg-blue-700 px-4 py-2 text-sm font-semibold text-white">
               <Printer className="h-4 w-4" /> พิมพ์รายการ BOQ
             </button>
           </div>
@@ -581,50 +633,21 @@ function DocumentPrintContent() {
     }
   };
 
-  const photoSections = parseSitePhotoSections(activeRev?.sitePhotoUrl);
-  const photoPages = paginatePhotoSections(photoSections, 4);
-
-  let effectiveItemLines = 0;
-  let categoryCount = 0;
-  (activeRev?.categories || []).forEach((cat: any) => {
-    categoryCount += 1;
-    const items = cat.items || [];
-    const catTitleLines = (cat.name || '').split('\n').filter(Boolean).length || 1;
-    effectiveItemLines += catTitleLines;
-    if (items.length > 0) {
-      items.forEach((it: any, idx: number) => {
-        const desc = (it.description || '').trim();
-        const isFirstSelf =
-          idx === 0 && (desc === (cat.name || '').trim() || formatDescriptionTitle(desc) === formatDescriptionTitle(cat.name));
-        if (!isFirstSelf) {
-          const splitLines = desc.split('\n').filter(Boolean);
-          if (splitLines.length === 0) {
-            effectiveItemLines += 1;
-          } else {
-            splitLines.forEach((l: string) => {
-              effectiveItemLines += Math.max(1, Math.ceil(l.length / 56));
-            });
-          }
-        }
-        if (it.specification) {
-          it.specification
-            .split('\n')
-            .filter(Boolean)
-            .forEach((l: string) => {
-              effectiveItemLines += Math.max(1, Math.ceil(l.length / 56));
-            });
-        }
-      });
-    }
+  const photoConfig = parseSitePhotoConfig(activeRev?.sitePhotoUrl);
+  const photoPages = paginatePhotoConfig(photoConfig);
+  const tableStyle = parseBoqTableStyle(activeRev?.tableStyleJson);
+  const hasRevisionNote = Boolean(
+    activeRev?.revisionCode &&
+      activeRev.revisionCode !== 'Rev.00' &&
+      activeRev?.revisionReason &&
+      activeRev.revisionReason !== 'Initial Document' &&
+      activeRev.revisionReason !== 'จัดทำเอกสารฉบับเริ่มต้น'
+  );
+  const boqPages = paginateBoqCategories(activeRev?.categories || [], {
+    contractYears,
+    showProfit,
+    hasRevisionNote,
   });
-
-  // Calibrated spacer so Page 1 fills A4 down to ~95% height without spilling onto a blank second page
-  const estimatedItemsHeightMm = effectiveItemLines * 4.05 + categoryCount * 1.4;
-  const targetItemsAreaMm = contractYears > 1 ? 120 : 131;
-  const spacerHeight =
-    estimatedItemsHeightMm <= targetItemsAreaMm
-      ? Math.max(3, Math.round(targetItemsAreaMm - estimatedItemsHeightMm))
-      : 5;
 
   return (
     <div className="w-full flex-1 shrink-0 min-h-screen bg-slate-200 py-6 print:p-0 print:bg-white text-black font-sans text-[11px]">
@@ -693,13 +716,26 @@ function DocumentPrintContent() {
               </a>
             </>
           ) : (
-            <button
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md transition"
-            >
-              <Printer className="w-4 h-4" />
-              พิมพ์ / บันทึกเป็น PDF (Print to PDF)
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5">
+                <span className="font-semibold whitespace-nowrap">ชื่อไฟล์ PDF:</span>
+                <input
+                  type="text"
+                  value={printFilename}
+                  onChange={(e) => setPrintFilename(e.target.value)}
+                  placeholder="เลขที่เอกสาร ชื่องาน"
+                  className="bg-transparent text-slate-900 font-semibold w-52 sm:w-64 focus:outline-none"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md transition whitespace-nowrap"
+              >
+                <Printer className="w-4 h-4" />
+                พิมพ์ / บันทึกเป็น PDF
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -732,460 +768,340 @@ function DocumentPrintContent() {
         </div>
       )}
 
-      {/* Form View (System Generated Quotation Sheet) */}
-      {(!hasAttachment || printView === 'form') && (
-      <div className="print-sheet max-w-[210mm] mx-auto bg-white p-[5.8mm_5mm_5mm_5mm] shadow-2xl print:shadow-none print:p-[5.8mm_5mm_5mm_5mm] print:max-w-none print:w-full min-h-[296mm] flex flex-col justify-start leading-normal text-black box-border">
-        {/* Main Quotation Container */}
-        <div className="flex-1 flex flex-col">
-          <QuotationHeaderBlock
-            company={company}
-            document={document}
-            activeRev={activeRev}
-            formattedDocDate={formattedDocDate}
-          />
+      {/* Form View (Paginated A4 Quotation Sheets with uniform 295mm full-height borders) */}
+      {(!hasAttachment || printView === 'form') &&
+        boqPages.map((boqPage, pageIdx) => (
+          <div
+            key={`boq-page-${boqPage.pageNumber}`}
+            className={`print-sheet print-sheet-a4 w-[210mm] max-w-full mx-auto bg-white p-[8mm] shadow-2xl print:shadow-none print:p-0 print:max-w-none print:w-full h-[295mm] flex flex-col justify-start leading-normal text-black box-border ${
+              pageIdx > 0 ? 'print-break-page mt-6 print:mt-0' : ''
+            }`}
+          >
+            {/* Header repeated on every A4 BOQ page */}
+            <QuotationHeaderBlock
+              company={company}
+              document={document}
+              activeRev={activeRev}
+              formattedDocDate={formattedDocDate}
+              pageInfo={boqPages.length > 1 ? { current: boqPage.pageNumber, total: boqPages.length } : undefined}
+            />
 
-          {/* Block 1: Table of BOQ Items + Summary Row */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-0 table-fixed">
-            <QuotationTableColGroup />
-            <QuotationTableHeader />
-            <tbody>
-              {/* Excel R15 thin blank breather row under table header */}
-              <tr className="h-[2.4mm]">
-                <td className="border-x border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-              </tr>
-              {(activeRev?.categories || []).map((cat: any, cIdx: number) => {
-                const items = cat.items || [];
-                const isSingleItemCategory =
-                  items.length === 1 &&
-                  (cat.name.trim() === items[0].description?.trim() ||
-                    items[0].description?.trim().includes(cat.name.trim()) ||
-                    cat.name.trim().includes(items[0].description?.trim()) ||
-                    formatDescriptionTitle(cat.name) === formatDescriptionTitle(items[0].description) ||
-                    !items[0].description?.trim());
+            {/* Stretching Table Wrapper so column rules & bottom border align uniformly across every page */}
+            <div className="flex-1 flex flex-col min-h-0">
+              <table className="w-full h-full border-collapse border border-black text-[10px] mb-0 table-fixed">
+                <QuotationTableColGroup />
+                <QuotationTableHeader tableStyle={tableStyle} />
+                <tbody>
+                  {/* Thin blank breather row under table header */}
+                  <tr className="h-[2.4mm]">
+                    <td className="border-x border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                  </tr>
 
-                const firstIsSelfHeader =
-                  !isSingleItemCategory &&
-                  items.length > 1 &&
-                  (cat.name.trim() === items[0].description?.trim() ||
-                    formatDescriptionTitle(cat.name) === formatDescriptionTitle(items[0].description));
+                  {boqPage.rows.map((row) => {
+                    const rowStyle = parseBoqRowStyle(row.styleJson);
+                    const isCat = row.kind === 'category';
+                    const pyClass = isCat ? 'py-[1px]' : 'py-0';
+                    const lineLeadClass = isCat ? 'leading-[1.3]' : 'leading-[1.28]';
+                    const textColorOverride =
+                      rowStyle.cellStyles?.description?.text || rowStyle.rowText
+                        ? { color: rowStyle.cellStyles?.description?.text || rowStyle.rowText }
+                        : undefined;
 
-                const renderNumberedLine = (it: any, subBullets: any[]) => {
-                  const q = Number(it.quantity) || 0;
-                  const mPrice = Number(it.materialPrice) || 0;
-                  const lPrice = Number(it.laborPrice) || 0;
-                  const mAmt =
-                    it.materialAmount !== undefined && it.materialAmount !== null
-                      ? Number(it.materialAmount)
-                      : q * mPrice;
-                  const lAmt =
-                    it.laborAmount !== undefined && it.laborAmount !== null
-                      ? Number(it.laborAmount)
-                      : q * lPrice;
-                  const rowTotal = mAmt + lAmt > 0 ? mAmt + lAmt : Number(it.amount) || 0;
-
-                  return (
-                    <React.Fragment key={cat.id || cIdx}>
-                      <tr className="align-top">
-                        <td className="border-x border-black px-1 py-[1px] text-center align-top font-bold">
-                          {cIdx + 1}
+                    return (
+                      <tr key={row.key} className="align-top">
+                        <td
+                          className={`border-x border-black px-1 ${pyClass} text-center align-top ${
+                            isCat ? 'font-bold' : ''
+                          }`}
+                          style={getPrintCellStyle(rowStyle, 'items')}
+                        >
+                          {row.itemNo}
                         </td>
-                        <td className="border-r border-black px-1.5 py-[1px]">
-                          <div className="font-bold text-black whitespace-pre-line leading-[1.3]">
-                            {formatDescriptionTitle(cat.name || it.description)}
+                        <td
+                          className={`border-r border-black px-1.5 ${pyClass}`}
+                          style={getPrintCellStyle(rowStyle, 'description')}
+                        >
+                          <div
+                            className={`text-black whitespace-pre-line ${lineLeadClass} ${
+                              row.bold ? 'font-bold' : 'font-normal'
+                            }`}
+                            style={textColorOverride}
+                          >
+                            {row.description}
                           </div>
-                          {it.specification && (
-                            <div className="font-normal text-black whitespace-pre-line text-[10px] leading-[1.3]">
-                              {it.specification}
+                          {row.specification && (
+                            <div
+                              className={`text-black whitespace-pre-line text-[10px] font-normal ${lineLeadClass}`}
+                              style={textColorOverride}
+                            >
+                              {row.specification}
                             </div>
                           )}
                         </td>
-                        <td className="border-r border-black px-1 py-[1px] text-center font-bold">
-                          {it.unit || 'JOB'}
+                        <td
+                          className={`border-r border-black px-1 ${pyClass} text-center font-bold`}
+                          style={getPrintCellStyle(rowStyle, 'unit')}
+                        >
+                          {row.unit}
                         </td>
-                        <td className="border-r border-black px-1 py-[1px] text-center tabular-nums font-bold">
-                          {(q || 1).toLocaleString('th-TH')}
+                        <td
+                          className={`border-r border-black px-1 ${pyClass} text-center tabular-nums font-bold`}
+                          style={getPrintCellStyle(rowStyle, 'quantity')}
+                        >
+                          {row.quantity}
                         </td>
-                        <td className="border-r border-black px-1 py-[1px] text-right tabular-nums font-bold">
-                          {mPrice > 0 ? mPrice.toLocaleString('th-TH') : '-'}
+                        <td
+                          className={`border-r border-black px-1 ${pyClass} text-right tabular-nums font-bold`}
+                          style={getPrintCellStyle(rowStyle, 'materialPrice')}
+                        >
+                          {row.materialPrice}
                         </td>
-                        <td className="border-r border-black px-1 py-[1px] text-right tabular-nums font-bold">
-                          {mAmt > 0 ? mAmt.toLocaleString('th-TH') : '-'}
+                        <td
+                          className={`border-r border-black px-1 ${pyClass} text-right tabular-nums font-bold`}
+                          style={getPrintCellStyle(rowStyle, 'materialAmount')}
+                        >
+                          {row.materialAmount}
                         </td>
-                        <td className="border-r border-black px-1 py-[1px] text-right tabular-nums font-bold">
-                          {lPrice > 0 ? lPrice.toLocaleString('th-TH') : '-'}
+                        <td
+                          className={`border-r border-black px-1 ${pyClass} text-right tabular-nums font-bold`}
+                          style={getPrintCellStyle(rowStyle, 'laborPrice')}
+                        >
+                          {row.laborPrice}
                         </td>
-                        <td className="border-r border-black px-1 py-[1px] text-right tabular-nums font-bold">
-                          {lAmt > 0 ? lAmt.toLocaleString('th-TH') : '-'}
+                        <td
+                          className={`border-r border-black px-1 ${pyClass} text-right tabular-nums font-bold`}
+                          style={getPrintCellStyle(rowStyle, 'laborAmount')}
+                        >
+                          {row.laborAmount}
                         </td>
-                        <td className="border-r border-black px-1 py-[1px] text-right tabular-nums font-bold">
-                          {rowTotal > 0 ? rowTotal.toLocaleString('th-TH') : '-'}
+                        <td
+                          className={`border-r border-black px-1 ${pyClass} text-right tabular-nums font-bold`}
+                          style={getPrintCellStyle(rowStyle, 'total')}
+                        >
+                          {row.total}
                         </td>
                       </tr>
-                      {subBullets.map((sub: any) => {
-                        const sq = Number(sub.quantity) || 0;
-                        const smp = Number(sub.materialPrice) || 0;
-                        const slp = Number(sub.laborPrice) || 0;
-                        const sma =
-                          sub.materialAmount !== undefined && sub.materialAmount !== null
-                            ? Number(sub.materialAmount)
-                            : sq * smp;
-                        const sla =
-                          sub.laborAmount !== undefined && sub.laborAmount !== null
-                            ? Number(sub.laborAmount)
-                            : sq * slp;
-                        const srt = sma + sla > 0 ? sma + sla : Number(sub.amount) || 0;
-                        const hasPrice = smp > 0 || slp > 0 || srt > 0;
-                        const rawDesc = (sub.description || '').trim();
-                        const bulletText =
-                          !rawDesc || rawDesc.startsWith('-') || rawDesc.startsWith('•')
-                            ? rawDesc
-                            : `- ${rawDesc}`;
+                    );
+                  })}
 
-                        return (
-                          <tr key={sub.id} className="align-top">
-                            <td className="border-x border-black px-1 py-0"></td>
-                            <td className="border-r border-black px-1.5 py-0">
-                              <div className="text-black whitespace-pre-line font-normal leading-[1.28]">
-                                {bulletText}
-                              </div>
-                              {sub.specification && (
-                                <div className="text-black whitespace-pre-line text-[10px] leading-[1.28]">
-                                  {sub.specification}
-                                </div>
-                              )}
-                            </td>
-                            <td className="border-r border-black px-1 py-0 text-center font-bold">
-                              {hasPrice ? sub.unit || 'JOB' : ''}
-                            </td>
-                            <td className="border-r border-black px-1 py-0 text-center tabular-nums font-bold">
-                              {hasPrice ? (sq || 1).toLocaleString('th-TH') : ''}
-                            </td>
-                            <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                              {hasPrice ? (smp > 0 ? smp.toLocaleString('th-TH') : '-') : ''}
-                            </td>
-                            <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                              {hasPrice ? (sma > 0 ? sma.toLocaleString('th-TH') : '-') : ''}
-                            </td>
-                            <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                              {hasPrice ? (slp > 0 ? slp.toLocaleString('th-TH') : '-') : ''}
-                            </td>
-                            <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                              {hasPrice ? (sla > 0 ? sla.toLocaleString('th-TH') : '-') : ''}
-                            </td>
-                            <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                              {hasPrice ? (srt > 0 ? srt.toLocaleString('th-TH') : '-') : ''}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </React.Fragment>
-                  );
-                };
+                  {/* Elastic filler row extending column borders cleanly to bottom of uniform A4 sheet */}
+                  <tr className="h-full">
+                    <td className="border-x border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                    <td className="border-r border-black"></td>
+                  </tr>
 
-                if (isSingleItemCategory) {
-                  return renderNumberedLine(items[0], []);
-                }
-                if (firstIsSelfHeader) {
-                  return renderNumberedLine(items[0], items.slice(1));
-                }
-
-                return (
-                  <React.Fragment key={cat.id || cIdx}>
-                    {/* Category Header Row */}
-                    <tr className="align-top">
-                      <td className="border-x border-black px-1 py-[1px] text-center font-bold">
-                        {cIdx + 1}
+                  {/* Summary Row only on the final BOQ page */}
+                  {boqPage.isLastPage && (
+                    <tr className="border border-black font-bold text-[10px] bg-white">
+                      <td colSpan={4} className="border border-black px-1 py-[3px] text-center font-bold">
+                        สรุปหมวดค่าแรงงานและอุปกรณ์
                       </td>
-                      <td className="border-r border-black px-1.5 py-[1px] font-bold text-black align-top leading-[1.3]">
-                        {formatDescriptionTitle(cat.name)}
+                      <td className="border border-black px-1 py-[3px] text-center"></td>
+                      <td className="border border-black px-1 py-[3px] text-right tabular-nums font-bold">
+                        {totalMaterial > 0 ? totalMaterial.toLocaleString('th-TH') : '-'}
                       </td>
-                      <td className="border-r border-black px-1 py-[1px]"></td>
-                      <td className="border-r border-black px-1 py-[1px]"></td>
-                      <td className="border-r border-black px-1 py-[1px]"></td>
-                      <td className="border-r border-black px-1 py-[1px]"></td>
-                      <td className="border-r border-black px-1 py-[1px]"></td>
-                      <td className="border-r border-black px-1 py-[1px]"></td>
-                      <td className="border-r border-black px-1 py-[1px]"></td>
+                      <td className="border border-black px-1 py-[3px] text-center"></td>
+                      <td className="border border-black px-1 py-[3px] text-right tabular-nums font-bold">
+                        {totalLabour > 0 ? totalLabour.toLocaleString('th-TH') : '-'}
+                      </td>
+                      <td className="border border-black px-1 py-[3px] text-right tabular-nums font-bold">
+                        {annualSubtotal.toLocaleString('th-TH')}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {!boqPage.isLastPage && (
+              <div className="text-right text-[9.5px] text-slate-600 pt-1 shrink-0">
+                (มีต่อหน้า {boqPage.pageNumber + 1} / {boqPages.length})
+              </div>
+            )}
+
+            {/* Totals & Signatures rendered on the final page */}
+            {boqPage.isLastPage && (
+              <div className="print-avoid-break shrink-0">
+                <div className="h-[2.8mm]" />
+
+                {/* Block 2: Remarks & Financial Totals Table (shares exact 9-col alignment) */}
+                <table className="w-full border-collapse border border-black text-[10px] mb-0 table-fixed">
+                  <QuotationTableColGroup />
+                  <tbody>
+                    <tr>
+                      <td
+                        colSpan={4}
+                        rowSpan={(showProfit ? 5 : 4) + (contractYears > 1 ? 2 : 0)}
+                        className="border border-black px-2 py-1.5 align-top"
+                      >
+                        <div className="space-y-0.5 text-[10px] leading-[1.35]">
+                          <div className="font-bold">
+                            หมายเหตุ : {activeRev?.notes || 'ระยะเวลาในการดำเนินงาน 30 วัน'}
+                          </div>
+                          {hasRevisionNote && (
+                            <div className="text-[9.5px] text-slate-800 font-semibold bg-slate-100 border border-slate-300 p-1 rounded mt-1">
+                              หมายเหตุ Revision ({activeRev.revisionCode}): {activeRev.revisionReason}
+                            </div>
+                          )}
+                          <div className="font-bold pt-0.5">เงื่อนไขในการชำระเงิน</div>
+                          <div className="text-black whitespace-pre-line font-bold leading-[1.35]">
+                            {activeRev?.paymentTerms || '- เบิกหลังส่งมอบงาน เครดิต 30 วัน'}
+                          </div>
+                        </div>
+                      </td>
+
+                      {contractYears > 1 ? (
+                        <>
+                          <td colSpan={4} className="border border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                            รวมราคา 1 ปี
+                          </td>
+                          <td className="border border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                            {annualSubtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td colSpan={4} className="border border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                            ค่าใช้จ่ายทั้งหมด
+                          </td>
+                          <td className="border border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                            {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                        </>
+                      )}
                     </tr>
 
-                    {/* Items Rows */}
-                    {items.map((it: any) => {
-                      const q = Number(it.quantity) || 0;
-                      const mPrice = Number(it.materialPrice) || 0;
-                      const lPrice = Number(it.laborPrice) || 0;
-                      const mAmt =
-                        it.materialAmount !== undefined && it.materialAmount !== null
-                          ? Number(it.materialAmount)
-                          : q * mPrice;
-                      const lAmt =
-                        it.laborAmount !== undefined && it.laborAmount !== null
-                          ? Number(it.laborAmount)
-                          : q * lPrice;
-                      const rowTotal = mAmt + lAmt > 0 ? mAmt + lAmt : Number(it.amount) || 0;
-                      const hasPrice = mPrice > 0 || lPrice > 0 || rowTotal > 0;
-
-                      const rawSubDesc = (it.description || '').trim();
-                      const formattedSubDesc =
-                        !rawSubDesc || rawSubDesc.startsWith('-') || rawSubDesc.startsWith('•')
-                          ? rawSubDesc
-                          : `- ${rawSubDesc}`;
-
-                      return (
-                        <tr key={it.id} className="align-top">
-                          <td className="border-x border-black px-1 py-0 text-center"></td>
-                          <td className="border-r border-black px-1.5 py-0">
-                            <div className="text-black whitespace-pre-line font-normal leading-[1.28]">
-                              {formattedSubDesc}
-                            </div>
-                            {it.specification && (
-                              <div className="text-black whitespace-pre-line text-[10px] leading-[1.28]">
-                                {it.specification}
-                              </div>
-                            )}
+                    {contractYears > 1 && (
+                      <>
+                        <tr>
+                          <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                            รวมเงิน {contractYears} ปี
                           </td>
-                          <td className="border-r border-black px-1 py-0 text-center font-bold">
-                            {hasPrice ? it.unit || 'JOB' : ''}
-                          </td>
-                          <td className="border-r border-black px-1 py-0 text-center tabular-nums font-bold">
-                            {hasPrice ? (q || 1).toLocaleString('th-TH') : ''}
-                          </td>
-                          <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                            {hasPrice ? (mPrice > 0 ? mPrice.toLocaleString('th-TH') : '-') : ''}
-                          </td>
-                          <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                            {hasPrice ? (mAmt > 0 ? mAmt.toLocaleString('th-TH') : '-') : ''}
-                          </td>
-                          <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                            {hasPrice ? (lPrice > 0 ? lPrice.toLocaleString('th-TH') : '-') : ''}
-                          </td>
-                          <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                            {hasPrice ? (lAmt > 0 ? lAmt.toLocaleString('th-TH') : '-') : ''}
-                          </td>
-                          <td className="border-r border-black px-1 py-0 text-right tabular-nums font-bold">
-                            {hasPrice ? (rowTotal > 0 ? rowTotal.toLocaleString('th-TH') : '-') : ''}
+                          <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                            {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                         </tr>
-                      );
-                    })}
-                  </React.Fragment>
-                );
-              })}
+                        <tr>
+                          <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                            ค่าใช้จ่ายทั้งหมด
+                          </td>
+                          <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                            {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                        </tr>
+                      </>
+                    )}
 
-              {/* Vertical spacer row extending column borders cleanly down to summary row */}
-              <tr style={{ height: `${spacerHeight}mm` }}>
-                <td className="border-x border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-                <td className="border-r border-black"></td>
-              </tr>
+                    {showProfit && (
+                      <tr>
+                        <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                          ค่าดำเนินการและผลกำไร
+                        </td>
+                        <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                          {overheadAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    )}
 
-              {/* Summary Row for Material and Labour */}
-              <tr className="border border-black font-bold text-[10px] bg-white">
-                <td colSpan={4} className="border border-black px-1 py-[3px] text-center font-bold">
-                  สรุปหมวดค่าแรงงานและอุปกรณ์
-                </td>
-                <td className="border border-black px-1 py-[3px] text-center"></td>
-                <td className="border border-black px-1 py-[3px] text-right tabular-nums font-bold">
-                  {totalMaterial > 0 ? totalMaterial.toLocaleString('th-TH') : '-'}
-                </td>
-                <td className="border border-black px-1 py-[3px] text-center"></td>
-                <td className="border border-black px-1 py-[3px] text-right tabular-nums font-bold">
-                  {totalLabour > 0 ? totalLabour.toLocaleString('th-TH') : '-'}
-                </td>
-                <td className="border border-black px-1 py-[3px] text-right tabular-nums font-bold">
-                  {annualSubtotal.toLocaleString('th-TH')}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                    <tr>
+                      <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                        ราคารวมทั้งหมด
+                      </td>
+                      <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                        {totalBeforeVat.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
 
-          {/* Excel R39 / R41 white separator gap */}
-          <div className="h-[2.8mm]" />
+                    <tr>
+                      <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                        ภาษีมูลค่าเพิ่ม {vatRate}%
+                      </td>
+                      <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                        {vatAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
 
-          {/* Block 2: Remarks & Financial Totals Table (shares exact 9-col alignment) */}
-          <table className="w-full border-collapse border border-black text-[10px] mb-0 table-fixed">
-            <QuotationTableColGroup />
-            <tbody>
-              <tr>
-                <td colSpan={4} rowSpan={(showProfit ? 5 : 4) + (contractYears > 1 ? 2 : 0)} className="border border-black px-2 py-1.5 align-top">
-                  <div className="space-y-0.5 text-[10px] leading-[1.35]">
-                    <div className="font-bold">
-                      หมายเหตุ : {activeRev?.notes || 'ระยะเวลาในการดำเนินงาน 30 วัน'}
-                    </div>
-                    {activeRev?.revisionCode &&
-                      activeRev.revisionCode !== 'Rev.00' &&
-                      activeRev?.revisionReason &&
-                      activeRev.revisionReason !== 'Initial Document' &&
-                      activeRev.revisionReason !== 'จัดทำเอกสารฉบับเริ่มต้น' && (
-                        <div className="text-[9.5px] text-slate-800 font-semibold bg-slate-100 border border-slate-300 p-1 rounded mt-1">
-                          หมายเหตุ Revision ({activeRev.revisionCode}): {activeRev.revisionReason}
+                    <tr>
+                      <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
+                        รวมยอดเงินทั้งหมด
+                      </td>
+                      <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
+                        {grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div className="h-[2.8mm]" />
+
+                {/* Block 3: Signature Box (53% / 47% split) */}
+                <div className="border border-black grid grid-cols-[53%_47%] text-center text-[10px] bg-white">
+                  <div className="px-4 py-1.5 border-r border-black flex flex-col justify-between min-h-[28.5mm]">
+                    <div className="font-bold text-black">ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น</div>
+                    <div className="my-auto pt-2 flex flex-col items-center justify-center">
+                      {activeRev?.clientSignatureUrl ? (
+                        <img
+                          src={activeRev.clientSignatureUrl}
+                          alt="Client Signature"
+                          className="h-9 object-contain mb-1"
+                        />
+                      ) : activeRev?.clientSignerName ? (
+                        <div className="font-bold text-black text-[10.5px] mb-1">
+                          {activeRev.clientSignerName}
                         </div>
-                      )}
-                    <div className="font-bold pt-0.5">เงื่อนไขในการชำระเงิน</div>
-                    <div className="text-black whitespace-pre-line font-bold leading-[1.35]">
-                      {activeRev?.paymentTerms || '- เบิกหลังส่งมอบงาน เครดิต 30 วัน'}
+                      ) : null}
+                      <div className="w-44 border-b border-dashed border-black mt-2.5"></div>
+                      <div className="font-bold text-black mt-0.5">ผู้อนุมัติการสั่งซื้อ</div>
+                    </div>
+                    <div className="mt-0.5 flex items-end justify-start pl-14 gap-2 text-[10px]">
+                      <span className="font-bold text-black">วันที่</span>
+                      {activeRev?.clientSignedDate ? (
+                        <span className="tabular-nums font-normal text-[10px]">
+                          {new Date(activeRev.clientSignedDate).toLocaleDateString('th-TH')}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
-                </td>
 
-                {contractYears > 1 ? (
-                  <>
-                    <td colSpan={4} className="border border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
-                      รวมราคา 1 ปี
-                    </td>
-                    <td className="border border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
-                      {annualSubtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
-                  </>
-                ) : (
-                  <>
-                    {/* Row 1: ค่าใช้จ่ายทั้งหมด */}
-                    <td colSpan={4} className="border border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
-                      ค่าใช้จ่ายทั้งหมด
-                    </td>
-                    <td className="border border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
-                      {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
-                  </>
-                )}
-              </tr>
-
-              {contractYears > 1 && (
-                <>
-                  <tr>
-                    <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
-                      รวมเงิน {contractYears} ปี
-                    </td>
-                    <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
-                      {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
-                      ค่าใช้จ่ายทั้งหมด
-                    </td>
-                    <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
-                      {subtotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
-                  </tr>
-                </>
-              )}
-
-              {/* Row 2: ค่าดำเนินการและผลกำไร (Admin & Accounting) */}
-              {showProfit && (
-              <tr>
-                <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
-                  ค่าดำเนินการและผลกำไร
-                </td>
-                <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
-                  {overheadAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
-              </tr>
-              )}
-
-              {/* Row 3: ราคารวมทั้งหมด */}
-              <tr>
-                <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
-                  ราคารวมทั้งหมด
-                </td>
-                <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
-                  {totalBeforeVat.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
-              </tr>
-
-              {/* Row 4: ภาษีมูลค่าเพิ่ม 7% */}
-              <tr>
-                <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
-                  ภาษีมูลค่าเพิ่ม {vatRate}%
-                </td>
-                <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
-                  {vatAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
-              </tr>
-
-              {/* Row 5: รวมยอดเงินทั้งหมด */}
-              <tr>
-                <td colSpan={4} className="border-r border-b border-black py-[2.5px] px-2 text-right font-bold text-[10px]">
-                  รวมยอดเงินทั้งหมด
-                </td>
-                <td className="border-r border-b border-black py-[2.5px] px-1 text-right tabular-nums font-bold text-[10px] whitespace-nowrap">
-                  {grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-
-          {/* Excel R45 / R47 white separator gap */}
-          <div className="h-[2.8mm]" />
-
-          {/* Block 3: Signature Box (53% / 47% split matching Excel A46:G46 vs H48:M48) */}
-          <div className="border border-black grid grid-cols-[53%_47%] text-center text-[10px] bg-white">
-            {/* Left Col: ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น */}
-            <div className="px-4 py-1.5 border-r border-black flex flex-col justify-between min-h-[28.5mm]">
-              <div className="font-bold text-black">ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น</div>
-              <div className="my-auto pt-2 flex flex-col items-center justify-center">
-                {activeRev?.clientSignatureUrl ? (
-                  <img
-                    src={activeRev.clientSignatureUrl}
-                    alt="Client Signature"
-                    className="h-9 object-contain mb-1"
-                  />
-                ) : activeRev?.clientSignerName ? (
-                  <div className="font-bold text-black text-[10.5px] mb-1">
-                    {activeRev.clientSignerName}
+                  <div className="px-4 py-1.5 flex flex-col justify-center min-h-[28.5mm]">
+                    <div className="flex flex-col items-center justify-center">
+                      <img
+                        src={activeRev?.approvedSignatureUrl || company.signatureUrl || '/default-signature.png'}
+                        alt="Signature"
+                        className="h-[12.5mm] object-contain mb-[1px]"
+                        onError={(e) => {
+                          (e.target as HTMLElement).style.display = 'none';
+                        }}
+                      />
+                      <div className="font-normal text-black text-[10.5px]">
+                        {formatParenApprover(activeRev?.approvedBy, company.approverName)}
+                      </div>
+                      <div className="font-bold text-black text-[10px] mt-0.5">ผู้มีอำนาจลงนาม</div>
+                      <div className="font-bold text-black text-[9.5px] tracking-wide">
+                        (AUTHORIZED SIGNATURE)
+                      </div>
+                    </div>
                   </div>
-                ) : null}
-                <div className="w-44 border-b border-dashed border-black mt-2.5"></div>
-                <div className="font-bold text-black mt-0.5">ผู้อนุมัติการสั่งซื้อ</div>
-              </div>
-              <div className="mt-0.5 flex items-end justify-start pl-14 gap-2 text-[10px]">
-                <span className="font-bold text-black">วันที่</span>
-                {activeRev?.clientSignedDate ? (
-                  <span className="tabular-nums font-normal text-[10px]">
-                    {new Date(activeRev.clientSignedDate).toLocaleDateString('th-TH')}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            {/* Right Col: ผู้มีอำนาจลงนาม (AUTHORIZED SIGNATURE) */}
-            <div className="px-4 py-1.5 flex flex-col justify-center min-h-[28.5mm]">
-              <div className="flex flex-col items-center justify-center">
-                <img
-                  src={activeRev?.approvedSignatureUrl || company.signatureUrl || '/default-signature.png'}
-                  alt="Signature"
-                  className="h-[12.5mm] object-contain mb-[1px]"
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
-                />
-                <div className="font-normal text-black text-[10.5px]">
-                  {formatParenApprover(activeRev?.approvedBy, company.approverName)}
-                </div>
-                <div className="font-bold text-black text-[10px] mt-0.5">ผู้มีอำนาจลงนาม</div>
-                <div className="font-bold text-black text-[9.5px] tracking-wide">
-                  (AUTHORIZED SIGNATURE)
                 </div>
               </div>
-            </div>
+            )}
           </div>
-
-        </div>
-      </div>
-      )}
+        ))}
 
       {/* Reference Attachments Bar under Quotation (hidden when printing to PDF) */}
       {(!hasAttachment || printView === 'form') && (
@@ -1206,32 +1122,57 @@ function DocumentPrintContent() {
         </div>
       )}
 
-      {/* Photo Pages: Rendered grouped under section headings, up to 4 photos (2x2 left-right pairs) per A4 page */}
+      {/* Photo Pages: Respects each page's independent perPage setting, captions & annotations */}
       {(!hasAttachment || printView === 'form') &&
         photoPages.map((photoPage, pageIdx) => {
-          const imgHeightClass = photoPage.totalPhotos <= 2 ? 'max-h-[128mm]' : 'max-h-[70mm]';
+          const perPage = photoPage.perPage || photoConfig.photosPerPage;
+          let gridColsClass = 'grid-cols-2';
+          let imgHeightClass = 'max-h-[68mm]';
+          if (perPage <= 1) {
+            gridColsClass = 'grid-cols-1';
+            imgHeightClass = 'max-h-[168mm]';
+          } else if (perPage === 2) {
+            gridColsClass = 'grid-cols-1';
+            imgHeightClass = 'max-h-[84mm]';
+          } else if (perPage <= 4) {
+            gridColsClass = 'grid-cols-2';
+            imgHeightClass = 'max-h-[68mm]';
+          } else if (perPage <= 6) {
+            gridColsClass = 'grid-cols-2';
+            imgHeightClass = 'max-h-[45mm]';
+          } else {
+            gridColsClass = 'grid-cols-2';
+            imgHeightClass = 'max-h-[33mm]';
+          }
+
           return (
             <div
-              key={`photo-page-${pageIdx}`}
-              className="print-sheet print-break-page max-w-[210mm] mx-auto bg-white p-[5.8mm_5mm_5mm_5mm] shadow-2xl print:shadow-none print:p-[5.8mm_5mm_5mm_5mm] print:max-w-none print:w-full min-h-[296mm] flex flex-col justify-start leading-normal text-black box-border mt-6 print:mt-0"
+              key={`photo-page-${photoPage.pageNumber}-${pageIdx}`}
+              className="print-sheet print-sheet-a4 print-break-page w-[210mm] max-w-full mx-auto bg-white p-[8mm] shadow-2xl print:shadow-none print:p-0 print:max-w-none print:w-full h-[295mm] flex flex-col justify-start leading-normal text-black box-border mt-6 print:mt-0"
             >
               <QuotationHeaderBlock
                 company={company}
                 document={document}
                 activeRev={activeRev}
                 formattedDocDate={formattedDocDate}
+                pageInfo={{ current: pageIdx + 1, total: photoPages.length }}
               />
 
-              <table className="w-full border-collapse border border-black text-[10px] mb-1.5 table-fixed">
+              <table className="w-full border-collapse border border-black text-[10px] mb-1.5 table-fixed shrink-0">
                 <QuotationTableColGroup />
-                <QuotationTableHeader />
+                <QuotationTableHeader tableStyle={tableStyle} />
               </table>
 
-              <div className="text-center font-bold text-[12.5px] text-black mb-2">
+              <div className="text-center font-bold text-[12.5px] text-black mb-2 shrink-0">
                 รูปภาพตัวอย่างประกอบหน้างานเบื้องต้น
+                {photoPages.length > 1 && (
+                  <span className="text-[10.5px] font-normal text-slate-600 ml-2">
+                    (หน้าแนบ {pageIdx + 1}/{photoPages.length})
+                  </span>
+                )}
               </div>
 
-              <div className="space-y-3 flex-1 px-1">
+              <div className="space-y-3 flex-1 px-1 overflow-hidden">
                 {photoPage.sections.map((sec, sIdx) => (
                   <div key={`sec-${pageIdx}-${sIdx}`} className="space-y-1.5">
                     {sec.title && (
@@ -1239,14 +1180,19 @@ function DocumentPrintContent() {
                         {sec.title}
                       </div>
                     )}
-                    <div className="grid grid-cols-2 gap-4 items-start">
-                      {sec.photos.map((photoUrl, pIdx) => (
-                        <div key={pIdx} className="w-full flex items-center justify-center">
+                    <div className={`grid ${gridColsClass} gap-3.5 items-start`}>
+                      {sec.photos.map((photo, pIdx) => (
+                        <div key={pIdx} className="w-full flex flex-col items-center justify-start print-avoid-break">
                           <img
-                            src={photoUrl}
-                            alt={`${sec.title || 'ภาพถ่ายประกอบ'} ${pIdx + 1}`}
+                            src={photo.url}
+                            alt={photo.caption || `${sec.title || 'ภาพถ่ายประกอบ'} ${pIdx + 1}`}
                             className={`w-full ${imgHeightClass} object-contain`}
                           />
+                          {photo.caption?.trim() && (
+                            <div className="mt-1 text-center text-[10.5px] text-black font-medium whitespace-pre-line leading-snug px-1">
+                              {photo.caption.trim()}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>

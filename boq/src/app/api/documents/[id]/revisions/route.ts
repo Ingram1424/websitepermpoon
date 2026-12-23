@@ -7,6 +7,7 @@ import { parseOptionalDate } from '@/lib/dateUtils';
 import { canManageDocuments } from '@/lib/roles';
 import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
 import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
+import { parseBoqRowStyle, parseBoqTableStyle, serializeBoqRowStyle, serializeBoqTableStyle } from '@/lib/boqStyleUtils';
 
 export async function GET(
   request: Request,
@@ -161,6 +162,7 @@ export async function POST(
     } else {
       categoriesToSave = baseRevision.categories.map((cat) => ({
         name: cat.name,
+        styleJson: cat.styleJson,
         items: cat.items.map((it) => ({
           itemNo: it.itemNo,
           description: it.description,
@@ -172,6 +174,7 @@ export async function POST(
           unitPrice: it.unitPrice,
           amount: it.amount,
           notes: it.notes,
+          styleJson: it.styleJson,
         })),
       }));
     }
@@ -302,6 +305,10 @@ export async function POST(
           vatAmount: totals.vatAmount,
           grandTotal: finalGrandTotal,
           thaiBahtText: finalThaiBahtText,
+          tableStyleJson:
+            body.tableStyleJson !== undefined
+              ? serializeBoqTableStyle(parseBoqTableStyle(body.tableStyleJson))
+              : baseRevision.tableStyleJson,
           createdById: currentUser.userId,
         },
       });
@@ -310,6 +317,7 @@ export async function POST(
         const catData = categoriesToSave[cIdx];
         const catItems = catData.items || [];
         let catSubtotal = 0;
+        const catStyleJson = serializeBoqRowStyle(parseBoqRowStyle(catData.styleJson));
 
         const category = await tx.boqCategory.create({
           data: {
@@ -317,6 +325,7 @@ export async function POST(
             name: catData.name || `หมวดงานที่ ${cIdx + 1}`,
             orderIndex: cIdx,
             subtotal: 0,
+            styleJson: catStyleJson,
           },
         });
 
@@ -336,6 +345,7 @@ export async function POST(
           }
 
           catSubtotal += amt;
+          const itemStyleJson = serializeBoqRowStyle(parseBoqRowStyle(item.styleJson));
 
           await tx.boqItem.create({
             data: {
@@ -353,6 +363,7 @@ export async function POST(
               unitPrice: unitPrice,
               amount: amt,
               notes: item.notes || null,
+              styleJson: itemStyleJson,
               orderIndex: iIdx,
             },
           });

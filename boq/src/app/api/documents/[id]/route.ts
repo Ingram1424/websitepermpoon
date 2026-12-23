@@ -9,6 +9,9 @@ import { canManageDocuments } from '@/lib/roles';
 import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
 import { canViewCosts, canViewProfit } from '@/lib/roles';
 import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
+import { parseBoqRowStyle, parseBoqTableStyle, serializeBoqRowStyle, serializeBoqTableStyle } from '@/lib/boqStyleUtils';
+import { canDeleteDocumentStatus } from '@/lib/documentRules';
+import { recordDocumentSequenceHighWaterMark } from '@/lib/sequence';
 
 export async function GET(
   request: Request,
@@ -372,6 +375,9 @@ export async function PUT(
             ...(paymentTerms !== undefined ? { paymentTerms } : {}),
             ...(executionDuration !== undefined ? { executionDuration } : {}),
             ...(warrantyDuration !== undefined ? { warrantyDuration } : {}),
+            ...(body.tableStyleJson !== undefined
+              ? { tableStyleJson: serializeBoqTableStyle(parseBoqTableStyle(body.tableStyleJson)) }
+              : {}),
             ...(totals ? {
               vatRate: effectiveVatRate,
               isVatIncluded: effectiveIsVatIncluded,
@@ -401,12 +407,15 @@ export async function PUT(
             const catItems = catData.items || [];
             let catSubtotal = 0;
 
+            const catStyleJson = serializeBoqRowStyle(parseBoqRowStyle(catData.styleJson));
+
             const category = await tx.boqCategory.create({
               data: {
                 revisionId: targetRevId,
                 name: catData.name || `หมวดงานที่ ${cIdx + 1}`,
                 orderIndex: cIdx,
                 subtotal: 0,
+                styleJson: catStyleJson,
               },
             });
 
@@ -426,6 +435,7 @@ export async function PUT(
               }
 
               catSubtotal += amt;
+              const itemStyleJson = serializeBoqRowStyle(parseBoqRowStyle(item.styleJson));
 
               await tx.boqItem.create({
                 data: {
@@ -443,6 +453,7 @@ export async function PUT(
                   unitPrice: unitPrice,
                   amount: amt,
                   notes: item.notes || null,
+                  styleJson: itemStyleJson,
                   orderIndex: iIdx,
                 },
               });
@@ -487,21 +498,49 @@ export async function DELETE(
     }
 
     const { id } = params;
+    const body = await request.json().catch(() => ({}));
     const document = await prisma.document.findUnique({
       where: { id },
-      select: { id: true, documentNumber: true, status: true },
+      select: { id: true, documentNumber: true, documentType: true, status: true },
     });
 
     if (!document) {
       return NextResponse.json({ error: 'ไม่พบเอกสาร' }, { status: 404 });
     }
 
-    // Delete document permanently so its sequence number is released and recycled
-    await prisma.document.delete({
-      where: { id },
+    if (!canDeleteDocumentStatus(document.status)) {
+      return NextResponse.json(
+        { error: 'ไม่สามารถลบเอกสารที่ส่งรออนุมัติ อนุมัติแล้ว หรือส่งกลับแก้ไขได้ (ลบได้เฉพาะเอกสารร่าง / กำลังจัดทำเท่านั้น)' },
+        { status: 403 }
+      );
+    }
+
+    const confirmDocNumber = typeof body?.confirmDocumentNumber === 'string'
+      ? body.confirmDocumentNumber.trim()
+      : '';
+    if (confirmDocNumber !== document.documentNumber) {
+      return NextResponse.json(
+        { error: 'กรุณายืนยันการลบครบ 3 ขั้นตอนและระบุเลขที่เอกสารให้ตรงกัน' },
+        { status: 400 }
+      );
+    }
+
+    // Preserve monotonic high-water mark before deleting so deleted numbers are NEVER recycled
+    await prisma.$transaction(async (tx) => {
+      await recordDocumentSequenceHighWaterMark(tx, {
+        docType: (document.documentType === 'QUOTATION' ? 'QUOTATION' : 'BOQ'),
+        documentNumber: document.documentNumber,
+      });
+
+      await tx.document.delete({
+        where: { id },
+      });
     });
 
-    return NextResponse.json({ success: true, message: `ลบเอกสาร ${document.documentNumber} เรียบร้อยแล้ว` });
+    return NextResponse.json({
+      success: true,
+      message: `ลบเอกสาร ${document.documentNumber} เรียบร้อยแล้ว (เลขที่เอกสารนี้จะไม่ถูกนำมารันซ้ำ และเลขที่ฉบับอื่นจะไม่เปลี่ยนแปลง)`,
+    });
   } catch (error) {
     console.error('Delete document error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการยกเลิกเอกสาร' }, { status: 500 });
