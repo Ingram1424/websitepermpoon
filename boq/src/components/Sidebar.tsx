@@ -88,7 +88,7 @@ export function Sidebar() {
   // Preload all visible sidebar routes once logged in for instant navigation
   useEffect(() => {
     if (!user || pathname === '/login') return;
-    const routes = ['/', '/documents', '/documents/new', '/documents/delete', '/projects', '/customers', '/users', '/settings'];
+    const routes = ['/', '/documents', '/documents/new', '/customers', '/users', '/settings'];
     for (const r of routes) {
       router.prefetch(r);
     }
@@ -141,32 +141,14 @@ export function Sidebar() {
           active: pathname === '/documents/new',
           allowedRoles: ['admin', 'admin_project', 'staff'],
         },
-        {
-          name: 'จัดการลบเอกสาร',
-          href: '/documents/delete',
-          icon: Trash2,
-          active: pathname === '/documents/delete',
-          allowedRoles: ['admin', 'admin_project', 'staff'],
-        },
       ],
     },
     {
-      title: 'จัดการโครงการ (Projects)',
-      items: [
-        {
-          name: 'โครงการทั้งหมด',
-          href: '/projects',
-          icon: FolderKanban,
-          active: pathname.startsWith('/projects'),
-        },
-      ],
-    },
-    {
-      title: 'รายชื่อลูกค้าและสถานที่ (Directory)',
+      title: 'รายชื่อโรงพยาบาลและลูกค้า (Directory)',
       allowedRoles: ['admin', 'admin_project', 'staff'],
       items: [
         {
-          name: 'รายชื่อลูกค้า',
+          name: 'รายชื่อโรงพยาบาล / ลูกค้า',
           href: '/customers',
           icon: Building2,
           active: pathname.startsWith('/customers') || pathname.startsWith('/locations'),
@@ -267,10 +249,10 @@ export function Sidebar() {
       <div className="flex flex-col h-full select-none">
         {/* Brand Header */}
         <div className={`border-b border-slate-800 flex items-center transition-all ${
-          collapsed ? 'p-2.5 flex-col gap-2 justify-center' : 'px-4 py-3 justify-between gap-2'
+          collapsed ? 'p-2.5 flex-col gap-2 justify-center' : 'px-5 py-5 justify-between gap-2'
         }`}>
-          <div className={`flex items-center min-w-0 ${collapsed ? 'flex-col gap-2' : 'gap-2.5'}`}>
-            <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-md overflow-hidden shrink-0 p-1">
+          <div className={`flex items-center min-w-0 ${collapsed ? 'flex-col gap-2' : 'gap-3'}`}>
+            <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center shadow-md overflow-hidden shrink-0 p-1">
               <img
                 src="/logo-icon.png"
                 alt="Logo"
@@ -282,8 +264,8 @@ export function Sidebar() {
             </div>
             {!collapsed && (
               <div className="leading-tight truncate">
-                <div className="font-bold text-white text-base tracking-wide truncate">PERMPOON CONSTRUCTION</div>
-                <div className="text-xs text-blue-300 font-medium truncate">BOQ & Quotation System</div>
+                <div className="font-extrabold text-white text-lg tracking-wide truncate">PERMPOON CONSTRUCTION</div>
+                <div className="text-sm text-blue-300 font-semibold truncate">BOQ & Quotation System</div>
               </div>
             )}
           </div>
@@ -319,23 +301,23 @@ export function Sidebar() {
         </div>
 
         {/* Navigation Links */}
-        <nav className={`flex-1 overflow-y-auto scrollbar-hide space-y-1.5 ${collapsed ? 'p-2' : 'px-3 py-2.5'}`}>
+        <nav className={`flex-1 overflow-y-auto scrollbar-hide space-y-4 ${collapsed ? 'p-2' : 'px-3 py-5'}`}>
           {menuGroups.map((group) => {
             if (group.allowedRoles && (!user || !group.allowedRoles.includes(user.role as Role))) return null;
             const visibleItems = group.items.filter((item) => !item.allowedRoles || (user && item.allowedRoles.includes(user.role as Role)));
             if (visibleItems.length === 0) return null;
 
             return (
-              <div key={group.title} className="space-y-0.5">
+              <div key={group.title} className="space-y-1.5">
                 {!collapsed ? (
-                  <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-bold tracking-wider text-slate-400 uppercase flex items-center justify-between">
+                  <div className="px-2.5 pb-1 text-[13px] font-bold tracking-wide text-slate-400 uppercase flex items-center justify-between">
                     <span>{group.title}</span>
                   </div>
                 ) : (
                   <div className="my-1.5 border-t border-slate-800/80 mx-1" />
                 )}
 
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                   {visibleItems.map((item) => {
                     const Icon = item.icon;
                     const navigateToItem = () => {
@@ -370,13 +352,13 @@ export function Sidebar() {
                         key={item.href}
                         type="button"
                         onClick={navigateToItem}
-                        className={`w-full text-left flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors focus:outline-none ${
+                        className={`w-full text-left flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[17px] font-medium transition-colors focus:outline-none ${
                           item.active
-                            ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                            : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+                            ? 'bg-blue-600 text-white font-bold shadow-md ring-2 ring-white/90'
+                            : 'text-slate-200 hover:bg-slate-800/70 hover:text-white'
                         }`}
                       >
-                        <Icon className="w-4 h-4 shrink-0" />
+                        <Icon className="w-5 h-5 shrink-0" />
                         <span className="truncate">{item.name}</span>
                       </button>
                     );
@@ -388,7 +370,7 @@ export function Sidebar() {
         </nav>
 
         {/* User Section at bottom */}
-        <div className={`border-t border-slate-800 bg-slate-950/60 ${collapsed ? 'p-2' : 'p-3'}`}>
+        <div className={`border-t border-slate-800 ${collapsed ? 'p-2' : 'p-3'}`}>
           {user ? (
             collapsed ? (
               <div className="flex flex-col items-center gap-2 py-1">
@@ -412,10 +394,10 @@ export function Sidebar() {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800">
+              <div className="flex items-center justify-between gap-2 px-3 py-3 rounded-xl bg-slate-900 border border-slate-800">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-white truncate">{user.name}</div>
-                  <div className="flex items-center gap-1.5 mt-0.5">
+                  <div className="text-base font-bold text-white truncate">{user.name}</div>
+                  <div className="flex items-center gap-1.5 mt-1">
                     <span className="text-[11px] uppercase font-mono px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-800 whitespace-nowrap shrink-0">
                       {SHORT_ROLE_LABELS[user.role as Role] || ROLE_LABELS[user.role as Role] || user.role}
                     </span>
@@ -430,14 +412,14 @@ export function Sidebar() {
                     title="แก้ไขข้อมูลบัญชีของฉัน (ชื่อ, username, รหัสผ่าน)"
                     className="p-1.5 rounded text-slate-400 hover:text-blue-400 hover:bg-slate-800 transition"
                   >
-                    <Edit2 className="w-4 h-4" />
+                    <Edit2 className="w-5 h-5" />
                   </button>
                   <button
                     onClick={() => logout()}
                     title="ออกจากระบบ"
                     className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition"
                   >
-                    <LogOut className="w-4 h-4" />
+                    <LogOut className="w-5 h-5" />
                   </button>
                 </div>
               </div>
@@ -497,7 +479,7 @@ export function Sidebar() {
           />
 
           {/* Drawer Sidebar */}
-          <aside className="relative w-72 max-w-[85vw] bg-slate-900 text-slate-200 flex flex-col h-full shadow-2xl z-10 border-r border-slate-800 animate-in slide-in-from-left duration-200">
+          <aside className="relative w-72 max-w-[85vw] bg-[#0b1220] text-slate-200 flex flex-col h-full shadow-2xl z-10 border-r border-slate-800 animate-in slide-in-from-left duration-200">
             {renderSidebarContent(true)}
           </aside>
         </div>
@@ -505,8 +487,8 @@ export function Sidebar() {
 
       {/* 3. Desktop Sidebar (Always visible on Desktop md+, Hidden on Mobile) */}
       <aside
-        className={`no-print hidden md:flex flex-col shrink-0 h-screen sticky top-0 border-r border-slate-800 select-none bg-slate-900 text-slate-200 transition-all duration-300 ease-in-out ${
-          isCollapsed ? 'md:w-[72px]' : 'md:w-72'
+        className={`no-print hidden md:flex flex-col shrink-0 h-screen sticky top-0 border-r border-slate-800 select-none bg-[#0b1220] text-slate-200 transition-all duration-300 ease-in-out ${
+          isCollapsed ? 'md:w-[72px]' : 'md:w-[320px]'
         }`}
       >
         {renderSidebarContent(false)}

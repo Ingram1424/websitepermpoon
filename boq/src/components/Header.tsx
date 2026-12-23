@@ -44,11 +44,11 @@ export function Header({
   const breadcrumbs = getBreadcrumbs();
 
   return (
-    <header className="no-print bg-white border-b border-slate-200 px-6 py-4 sticky top-0 z-30 shadow-xs">
+    <header className="no-print bg-white border-b border-slate-200 px-7 py-5 sticky top-0 z-30 shadow-xs">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           {/* Breadcrumbs */}
-          <nav className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
+          <nav className="flex items-center gap-1.5 text-sm text-slate-500 mb-1">
             {breadcrumbs.map((crumb, idx) => (
               <React.Fragment key={(crumb.href || crumb.label) + idx}>
                 {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}
@@ -66,8 +66,8 @@ export function Header({
           </nav>
 
           {/* Title and subtitle */}
-          {title && <h1 className="text-xl font-bold text-slate-900 leading-tight">{title}</h1>}
-          {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+          {title && <h1 className="text-2xl font-extrabold text-slate-900 leading-tight">{title}</h1>}
+          {subtitle && <p className="text-sm text-slate-500 mt-1">{subtitle}</p>}
         </div>
 
         {/* Action buttons */}
