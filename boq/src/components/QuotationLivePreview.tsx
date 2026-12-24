@@ -158,10 +158,6 @@ export function QuotationLivePreview(props: QuotationLivePreviewProps) {
     ? new Date(documentDate).toLocaleDateString('th-TH')
     : new Date().toLocaleDateString('th-TH');
   const displayAddress = formatCompanyHeaderAddress(company.address || '');
-  const displayEmail =
-    !company.email || company.email.toLowerCase() === 'phoemphoon.pp@gmail.com'
-      ? 'Phoemphoon.pp@gmail.com'
-      : company.email;
   const logoSrc =
     company.logoUrl && company.logoUrl !== '/logo.png' ? company.logoUrl : '/logo-icon.png';
 
@@ -182,18 +178,17 @@ export function QuotationLivePreview(props: QuotationLivePreviewProps) {
 
   const HeaderBlock = ({ pageInfo }: { pageInfo?: { current: number; total: number } }) => (
     <>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-5">
         <div className="bg-[#002060] text-white w-[62mm] h-[26mm] px-4 flex flex-col items-center justify-center text-center shrink-0">
           <div className="text-[31px] font-normal leading-none">QUOTATION</div>
           <div className="text-[22px] font-normal mt-1.5 leading-tight">ใบเสนอราคา</div>
         </div>
-        <div className="relative w-[26mm] h-[21mm] shrink-0 flex items-center justify-center">
+        <div className="relative w-[19mm] h-[15mm] shrink-0 mx-1 flex items-center justify-center">
           <img src={logoSrc} alt="Permpoon Logo" className="max-w-full max-h-full object-contain" />
         </div>
         <div className="flex-1 min-w-0 text-left space-y-1 text-black">
           <h1 className="text-[18.5px] font-bold leading-tight">{company.companyNameTh}</h1>
           <p className="text-[11.5px] font-bold leading-[1.38] whitespace-pre-line">{displayAddress}</p>
-          <p className="text-[11.5px] font-bold leading-tight">E-mail {displayEmail}</p>
         </div>
       </div>
       <div className="border-b border-[#595959] mt-[1.8mm] mb-[2.8mm]" />
