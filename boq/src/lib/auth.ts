@@ -3,7 +3,6 @@ import bcrypt from 'bcryptjs';
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import { prisma } from './prisma';
-import { isRole } from './roles';
 
 // JWT_SECRET is mandatory: there is deliberately NO fallback value, so a missing
 // or weak secret makes the app refuse to sign/verify sessions (fail closed).
@@ -15,6 +14,8 @@ function getJwtSecret(): Uint8Array {
   return new TextEncoder().encode(secret);
 }
 
+// Reversible password storage (admin "view password" feature). Same format/key as the production
+// BOQ so existing stored passwords stay readable. Needs JWT_SECRET (never has a fallback).
 function getVaultKey(): Buffer | null {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 16) return null;
@@ -63,8 +64,7 @@ export interface UserSessionPayload {
   username: string;
   name: string;
   role: string;
-  email: string;
-  customerId: string | null;
+  email?: string | null;
 }
 
 export async function createSessionToken(payload: UserSessionPayload): Promise<string> {
@@ -95,10 +95,10 @@ export async function getCurrentUser(): Promise<UserSessionPayload | null> {
   // Verify user still exists and is active in DB
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, username: true, name: true, role: true, email: true, customerId: true, isActive: true },
+    select: { id: true, username: true, name: true, role: true, email: true, isActive: true },
   });
 
-  if (!user || !user.isActive || !isRole(user.role)) return null;
+  if (!user || !user.isActive) return null;
 
   return {
     userId: user.id,
@@ -106,6 +106,5 @@ export async function getCurrentUser(): Promise<UserSessionPayload | null> {
     name: user.name,
     role: user.role,
     email: user.email,
-    customerId: user.customerId,
   };
 }

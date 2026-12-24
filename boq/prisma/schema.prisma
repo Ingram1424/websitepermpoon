@@ -11,13 +11,11 @@ datasource db {
 model User {
   id                String   @id @default(uuid())
   username          String   @unique
-  email             String   @unique
+  email             String?  @unique
   passwordHash      String
   encryptedPassword String?
   name              String
-  role         String   @default("staff")
-  customerId   String?
-  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  role         String   @default("staff") // "admin" | "staff"
   avatarUrl    String?
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
@@ -28,7 +26,6 @@ model User {
   createdRevisions DocumentRevision[] @relation("RevisionCreator")
   templates        DocumentTemplate[]
   auditLogs        AuditLog[]
-  projectMemberships ProjectMember[]
 }
 
 model Customer {
@@ -46,7 +43,6 @@ model Customer {
 
   projects  Project[]
   documents Document[]
-  users     User[]
 }
 
 model Location {
@@ -80,19 +76,6 @@ model Project {
 
   locations Location[]
   documents Document[]
-  members   ProjectMember[]
-}
-
-model ProjectMember {
-  userId    String
-  projectId String
-  createdAt DateTime @default(now())
-
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-
-  @@id([userId, projectId])
-  @@index([projectId])
 }
 
 model Document {
@@ -100,7 +83,12 @@ model Document {
   documentNumber        String   @unique // e.g. QT-2026-0001, BOQ-2026-0001
   documentType          String   // "QUOTATION" | "BOQ"
   title                 String
-  status                String   @default("DRAFT") // DRAFT, IN_PROGRESS, PENDING_REVIEW, APPROVED, SENT, ACCEPTED, REJECTED, CANCELLED
+  status                String   @default("DRAFT") // DRAFT, IN_PROGRESS, PENDING_REVIEW, RETURNED, APPROVED, SENT, ACCEPTED, REJECTED, CANCELLED
+  returnReason          String?
+  returnedByName        String?
+  returnedAt            DateTime?
+  internalNotes         String?
+  internalReferenceImages String?
   
   projectId             String?
   project               Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
@@ -171,8 +159,9 @@ model DocumentRevision {
   discountType      String   @default("PERCENT") // "PERCENT" | "AMOUNT"
   discountValue     Float    @default(0.0)
 
-  overheadRate      Float    @default(10.0) // ค่าดำเนินการและผลกำไร %
-  overheadAmount    Float    @default(0.0)  // ค่าดำเนินการและผลกำไร บาท
+  overheadType      String   @default("PERCENT") // "PERCENT" | "AMOUNT"
+  overheadRate      Float    @default(10.0) // ค่าดำเนินการและผลกำไร (% หรือ บาท ขึ้นกับ overheadType)
+  overheadAmount    Float    @default(0.0)  // ค่าดำเนินการและผลกำไร บาท (คำนวณภายในเว็บ ไม่แสดงใน PDF)
   attnName          String?  // เรียน
   contactPerson     String?  // CONTACT
   contactPhone      String?  // โทรศัพท์
@@ -180,8 +169,6 @@ model DocumentRevision {
   attachmentUrl     String?  // ลิงก์ไฟล์เอกสารต้นฉบับ/สัญญาเดิม (PDF, Excel)
   attachmentName    String?  // ชื่อไฟล์เดิม เช่น BOQ-พญาไท2-2567.pdf
   attachmentSize    Int?     // ขนาดไฟล์ (bytes)
-  attachmentsJson   String?  // รายการไฟล์แนบอ้างอิงหลายไฟล์ (JSON array)
-  contractYears     Int      @default(1) // จำนวนปี/งวด คูณยอดรายการสำหรับใบเสนอราคาหลายปี
 
   subtotal          Float    @default(0.0)
   discountAmount    Float    @default(0.0)
@@ -192,8 +179,6 @@ model DocumentRevision {
 
   // Complete frozen snapshot for 100% data integrity & reproducibility
   snapshotData      String?
-  // Optional Excel-like table header styling (JSON)
-  tableStyleJson    String?
 
   createdById       String
   createdBy         User     @relation("RevisionCreator", fields: [createdById], references: [id])
@@ -207,10 +192,10 @@ model BoqCategory {
   id         String           @id @default(uuid())
   revisionId String
   revision   DocumentRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  itemCode   String?
   name       String
   orderIndex Int              @default(0)
   subtotal   Float            @default(0.0)
-  styleJson  String?
   createdAt  DateTime         @default(now())
 
   items      BoqItem[]
@@ -224,6 +209,7 @@ model BoqItem {
   category      BoqCategory?     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   
   itemNo        Int              @default(1)
+  itemCode      String?
   description   String
   specification String?
   unit          String           @default("งาน")
@@ -235,7 +221,6 @@ model BoqItem {
   unitPrice     Float            @default(0.0)
   amount        Float            @default(0.0)
   notes         String?
-  styleJson     String?
   orderIndex    Int              @default(0)
   createdAt     DateTime         @default(now())
 }
@@ -284,8 +269,6 @@ model CompanySettings {
   email                   String   @default("phoemphoon.pp@gmail.com")
   website                 String   @default("www.phoemphoon.com")
   logoUrl                 String?
-  signatureUrl            String?
-  approverName            String?
   quotationPrefix         String   @default("PP")
   boqPrefix               String   @default("PP")
   defaultVatRate          Float    @default(7.0)

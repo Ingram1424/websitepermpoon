@@ -6,22 +6,14 @@ import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { StatusBadge, DocTypeBadge, RevisionBadge } from '@/components/StatusBadge';
+import { parseSitePhotos, serializeSitePhotos } from '@/lib/photoUtils';
+import QuotationPaper from '@/components/QuotationPaper';
+import { InternalReferencePanel } from '@/components/InternalReferencePanel';
 import {
-  parseSitePhotoConfig,
-  serializeSitePhotoConfig,
-  type SitePhotoConfig,
-} from '@/lib/photoUtils';
-import {
-  parseBoqRowStyle,
-  parseBoqTableStyle,
-  resolveCellStyle,
-} from '@/lib/boqStyleUtils';
-import { SitePhotoSectionsEditor } from '@/components/SitePhotoSectionsEditor';
-import { DeleteDocumentModal } from '@/components/DeleteDocumentModal';
-import { canDeleteDocumentStatus } from '@/lib/documentRules';
-import { parseAttachments, serializeAttachments, AttachmentItem } from '@/lib/attachmentUtils';
-import { canManageDocuments, canViewCosts, canViewProfit } from '@/lib/roles';
-import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
+  InternalReferenceImage,
+  parseInternalReferences,
+  serializeInternalReferences,
+} from '@/lib/referenceUtils';
 import {
   FileText,
   Edit3,
@@ -45,6 +37,10 @@ import {
   ExternalLink,
   FileDown,
   Plus,
+  X,
+  RotateCcw,
+  PanelRightOpen,
+  PanelRightClose,
 } from 'lucide-react';
 
 export default function DocumentDetailPage() {
@@ -53,85 +49,285 @@ export default function DocumentDetailPage() {
   const router = useRouter();
 
   const [document, setDocument] = useState<any>(null);
+  const [settings, setSettings] = useState<any>(null);
   const [selectedRevisionId, setSelectedRevisionId] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'boq' | 'revisions' | 'audit'>('boq');
+  const latestRevIdRef = useRef<string>('');
+  const [activeTab, setActiveTab] = useState<'boq' | 'attachment' | 'revisions' | 'audit'>('boq');
   const [fetching, setFetching] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
 
   // Status Change Dropdown
   const [statusUpdating, setStatusUpdating] = useState(false);
-  const [photoSaveStatus, setPhotoSaveStatus] = useState<string | null>(null);
-  const photoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 3-Step Delete Confirmation Modal (only allowed for unsent DRAFT / IN_PROGRESS documents)
+  const [deleteConfirmStep, setDeleteConfirmStep] = useState<0 | 1 | 2 | 3>(0);
+  const [deletingDoc, setDeletingDoc] = useState(false);
+
+  const handleConfirmFinalDelete = async () => {
+    setDeletingDoc(true);
+    try {
+      const res = await fetch(`/api/documents/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'ไม่สามารถลบเอกสารได้');
+        setDeleteConfirmStep(0);
+      } else {
+        setDeleteConfirmStep(0);
+        router.push('/documents');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการลบเอกสาร');
+    } finally {
+      setDeletingDoc(false);
+    }
+  };
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [returnReasonInput, setReturnReasonInput] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [showSystemDetails, setShowSystemDetails] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
 
-  useEffect(() => {
-    return () => {
-      if (photoSaveTimerRef.current) clearTimeout(photoSaveTimerRef.current);
-    };
-  }, []);
+  // Internal-only reference panel (images + notes, never printed on PDF)
+  const [showRefPanel, setShowRefPanel] = useState(false);
+  const [internalRefImages, setInternalRefImages] = useState<InternalReferenceImage[]>([]);
+  const [savingInternalRef, setSavingInternalRef] = useState(false);
+  const [internalRefDirty, setInternalRefDirty] = useState(false);
+  const initializedRefPanelRef = useRef(false);
 
-  const handlePhotoConfigChange = (nextConfig: SitePhotoConfig) => {
-    if (!canEditDocument) return;
-    const targetRev =
-      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
-      document?.revisions?.[0];
-    if (!targetRev) return;
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
-    const serialized = serializeSitePhotoConfig(nextConfig);
+    for (const file of files) {
+      if (file.size > 4 * 1024 * 1024) {
+        alert(`ไฟล์รูปภาพ "${file.name}" มีขนาดเกิน 4 MB กรุณาเลือกรูปภาพขนาดไม่เกิน 4 MB`);
+        e.target.value = '';
+        return;
+      }
+    }
 
-    // Update UI immediately so typing captions / changing pages feels instant
-    setDocument((prev: any) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        revisions: (prev.revisions || []).map((r: any) =>
-          r.id === targetRev.id ? { ...r, sitePhotoUrl: serialized } : r
-        ),
-      };
-    });
+    setUploadingPhoto(true);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of files) {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          body: formData,
+        });
+        if (res.status === 413) {
+          alert(`ไฟล์ "${file.name}" มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับ (ไม่เกิน 4 MB)`);
+          continue;
+        }
+        const data = await res.json();
+        if (res.ok && data.url) {
+          uploadedUrls.push(data.url);
+        } else {
+          alert(data.error || `อัปโหลดรูปภาพ "${file.name}" ไม่สำเร็จ`);
+        }
+      }
 
-    setPhotoSaveStatus('กำลังบันทึก...');
-    if (photoSaveTimerRef.current) clearTimeout(photoSaveTimerRef.current);
-    photoSaveTimerRef.current = setTimeout(async () => {
-      try {
+      if (uploadedUrls.length > 0) {
+        const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
+        const existingPhotos = parseSitePhotos(targetRev?.sitePhotoUrl);
+        const combined = [...existingPhotos, ...uploadedUrls];
+
+        const serialized = serializeSitePhotos(combined);
+
+        // Optimistically update document in memory so scroll position never jumps!
+        setDocument((prev: any) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            revisions: (prev.revisions || []).map((r: any) =>
+              r.id === targetRev?.id ? { ...r, sitePhotoUrl: serialized } : r
+            ),
+          };
+        });
+
         const saveRes = await fetch(`/api/documents/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            revisionId: targetRev.id,
+            revisionId: targetRev?.id,
             sitePhotoUrl: serialized,
           }),
         });
         if (saveRes.ok) {
-          setPhotoSaveStatus('บันทึกแล้ว');
-          setTimeout(() => setPhotoSaveStatus((cur) => (cur === 'บันทึกแล้ว' ? null : cur)), 2000);
+          await fetchDocument(false); // Silent background refresh
         } else {
-          setPhotoSaveStatus('บันทึกไม่สำเร็จ');
+          alert('ไม่สามารถบันทึกรูปภาพลงเอกสารได้');
+          await fetchDocument(false);
         }
-      } catch {
-        setPhotoSaveStatus('บันทึกไม่สำเร็จ');
+      } else {
+        alert('อัปโหลดรูปภาพล้มเหลว');
       }
-    }, 350);
+    } catch {
+      alert('เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
   };
 
-  const handleUploadAttachments = async (fileList: FileList) => {
-    const targetRev =
-      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
-      document?.revisions?.[0];
-    const currentList = parseAttachments(targetRev);
+  const handleRemoveSpecificPhoto = async (indexToRemove: number) => {
+    if (!confirm('คุณต้องการลบรูปภาพประกอบนี้ใช่หรือไม่?')) return;
+    setUploadingPhoto(true);
+    try {
+      const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
+      const existingPhotos = parseSitePhotos(targetRev?.sitePhotoUrl);
+      const remaining = existingPhotos.filter((_, idx) => idx !== indexToRemove);
+      const serialized = serializeSitePhotos(remaining);
+
+      // Optimistically update in memory
+      setDocument((prev: any) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          revisions: (prev.revisions || []).map((r: any) =>
+            r.id === targetRev?.id ? { ...r, sitePhotoUrl: serialized } : r
+          ),
+        };
+      });
+
+      const saveRes = await fetch(`/api/documents/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revisionId: targetRev?.id,
+          sitePhotoUrl: serialized,
+        }),
+      });
+      if (saveRes.ok) {
+        await fetchDocument(false);
+      } else {
+        alert('ไม่สามารถลบรูปภาพได้');
+        await fetchDocument(false);
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการลบรูปภาพ');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!confirm('คุณต้องการลบรูปภาพประกอบทั้งหมดใช่หรือไม่?')) return;
+    setUploadingPhoto(true);
+    try {
+      const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
+
+      // Optimistically update in memory
+      setDocument((prev: any) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          revisions: (prev.revisions || []).map((r: any) =>
+            r.id === targetRev?.id ? { ...r, sitePhotoUrl: null } : r
+          ),
+        };
+      });
+
+      const saveRes = await fetch(`/api/documents/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revisionId: targetRev?.id,
+          sitePhotoUrl: null,
+        }),
+      });
+      if (saveRes.ok) {
+        await fetchDocument(false);
+      } else {
+        alert('ไม่สามารถลบรูปภาพได้');
+        await fetchDocument(false);
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการลบรูปภาพ');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 4 * 1024 * 1024) {
+      alert(`ไฟล์ "${file.name}" มีขนาดเกิน 4 MB กรุณาเลือกไฟล์ที่มีขนาดไม่เกิน 4 MB`);
+      e.target.value = '';
+      return;
+    }
 
     setUploadingAttachment(true);
     try {
-      const { uploaded, errors } = await uploadAttachmentFiles(fileList, currentList.length);
-      if (errors.length > 0) alert(errors.join('\n'));
-      if (uploaded.length === 0) return;
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+      if (res.status === 413) {
+        alert('ไฟล์มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับ (ขนาดสูงสุดไม่เกิน 4 MB)');
+        return;
+      }
+      const data = await res.json();
+      if (res.ok && data.url) {
+        const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
 
-      const nextList: AttachmentItem[] = [...currentList, ...uploaded];
-      const first = nextList[0] || null;
-      const serialized = serializeAttachments(nextList);
+        // Optimistically update attachment
+        setDocument((prev: any) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            revisions: (prev.revisions || []).map((r: any) =>
+              r.id === targetRev?.id
+                ? {
+                    ...r,
+                    attachmentUrl: data.url,
+                    attachmentName: data.name || file.name,
+                    attachmentSize: data.size || file.size,
+                  }
+                : r
+            ),
+          };
+        });
 
+        const saveRes = await fetch(`/api/documents/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revisionId: targetRev?.id,
+            attachmentUrl: data.url,
+            attachmentName: data.name || file.name,
+            attachmentSize: data.size || file.size,
+          }),
+        });
+        if (saveRes.ok) {
+          await fetchDocument(false);
+        } else {
+          alert('ไม่สามารถบันทึกไฟล์แนบลงเอกสารได้');
+          await fetchDocument(false);
+        }
+      } else {
+        alert(data.error || 'อัปโหลดไฟล์ล้มเหลว');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการอัปโหลดไฟล์');
+    } finally {
+      setUploadingAttachment(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveAttachment = async () => {
+    if (!confirm('คุณต้องการลบไฟล์แนบต้นฉบับนี้ใช่หรือไม่?')) return;
+    setUploadingAttachment(true);
+    try {
+      const targetRev = document?.revisions?.find((r: any) => r.id === selectedRevisionId) || document?.revisions?.[0];
+
+      // Optimistically update attachment
       setDocument((prev: any) => {
         if (!prev) return prev;
         return {
@@ -140,10 +336,9 @@ export default function DocumentDetailPage() {
             r.id === targetRev?.id
               ? {
                   ...r,
-                  attachmentsJson: serialized,
-                  attachmentUrl: first?.url ?? null,
-                  attachmentName: first?.name ?? null,
-                  attachmentSize: first?.size ?? null,
+                  attachmentUrl: null,
+                  attachmentName: null,
+                  attachmentSize: null,
                 }
               : r
           ),
@@ -155,106 +350,68 @@ export default function DocumentDetailPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           revisionId: targetRev?.id,
-          attachments: nextList,
+          attachmentUrl: null,
+          attachmentName: null,
+          attachmentSize: null,
         }),
       });
       if (saveRes.ok) {
         await fetchDocument(false);
       } else {
-        alert('ไม่สามารถบันทึกไฟล์แนบลงเอกสารได้');
+        alert('ไม่สามารถลบไฟล์แนบได้');
         await fetchDocument(false);
       }
     } catch {
-      alert('เกิดข้อผิดพลาดในการอัปโหลดไฟล์');
+      alert('เกิดข้อผิดพลาดในการลบไฟล์แนบ');
     } finally {
       setUploadingAttachment(false);
     }
-  };
-
-  const persistAttachmentList = async (targetRevId: string | undefined, nextList: AttachmentItem[], errMsg: string) => {
-    const first = nextList[0] || null;
-    const serialized = serializeAttachments(nextList);
-
-    setUploadingAttachment(true);
-    try {
-      setDocument((prev: any) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          revisions: (prev.revisions || []).map((r: any) =>
-            r.id === targetRevId
-              ? {
-                  ...r,
-                  attachmentsJson: serialized,
-                  attachmentUrl: first?.url ?? null,
-                  attachmentName: first?.name ?? null,
-                  attachmentSize: first?.size ?? null,
-                }
-              : r
-          ),
-        };
-      });
-
-      const saveRes = await fetch(`/api/documents/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          revisionId: targetRevId,
-          attachments: nextList,
-        }),
-      });
-      if (saveRes.ok) {
-        await fetchDocument(false);
-      } else {
-        alert(errMsg);
-        await fetchDocument(false);
-      }
-    } catch {
-      alert(errMsg);
-    } finally {
-      setUploadingAttachment(false);
-    }
-  };
-
-  const handleRemoveAttachmentAt = async (idxToRemove: number) => {
-    const targetRev =
-      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
-      document?.revisions?.[0];
-    const currentList = parseAttachments(targetRev);
-    const nextList = currentList.filter((_, idx) => idx !== idxToRemove);
-    await persistAttachmentList(targetRev?.id, nextList, 'ไม่สามารถลบไฟล์แนบได้');
-  };
-
-  const handleSetPrimaryAttachment = async (idxToPromote: number) => {
-    const targetRev =
-      document?.revisions?.find((r: any) => r.id === selectedRevisionId) ||
-      document?.revisions?.[0];
-    const currentList = parseAttachments(targetRev);
-    if (idxToPromote <= 0 || idxToPromote >= currentList.length) return;
-    const nextList = [
-      currentList[idxToPromote],
-      ...currentList.filter((_, idx) => idx !== idxToPromote),
-    ];
-    await persistAttachmentList(targetRev?.id, nextList, 'ไม่สามารถตั้งไฟล์หลักได้');
   };
 
   const fetchDocument = async (showLoading = false) => {
     if (showLoading) setFetching(true);
     try {
-      const res = await fetch(`/api/documents/${id}`);
+      const [res, settsRes] = await Promise.all([
+        fetch(`/api/documents/${id}`, { cache: 'no-store' }),
+        fetch('/api/settings', { cache: 'no-store' }).catch(() => null),
+      ]);
       if (res.ok) {
         const data = await res.json();
+        const nextLatestRevId = data.document?.revisions?.[0]?.id || '';
+        const prevLatestRevId = latestRevIdRef.current;
+        latestRevIdRef.current = nextLatestRevId;
         setDocument(data.document);
-        // Preserve current selected revision if valid
+        if (!internalRefDirty) {
+          const loadedItems = parseInternalReferences(
+            data.document?.internalReferenceImages,
+            data.document?.internalNotes
+          );
+          setInternalRefImages(loadedItems);
+          if (!initializedRefPanelRef.current) {
+            initializedRefPanelRef.current = true;
+            if (loadedItems.length > 0) {
+              setShowRefPanel(true);
+            }
+          }
+        }
+        // Advance to new latest revision if user was already viewing the latest revision;
+        // otherwise preserve their chosen historical revision if still valid.
         setSelectedRevisionId((prevId) => {
-          if (prevId && data.document?.revisions?.some((r: any) => r.id === prevId)) {
+          if (!prevId || prevId === prevLatestRevId) {
+            return nextLatestRevId;
+          }
+          if (data.document?.revisions?.some((r: any) => r.id === prevId)) {
             return prevId;
           }
-          return data.document?.revisions?.[0]?.id || '';
+          return nextLatestRevId;
         });
       } else {
         alert('ไม่พบเอกสารนี้');
         router.push('/documents');
+      }
+      if (settsRes && settsRes.ok) {
+        const settsData = await settsRes.json();
+        setSettings(settsData.settings);
       }
     } catch (err) {
       console.error(err);
@@ -267,6 +424,32 @@ export default function DocumentDetailPage() {
     if (!loading && !user) router.push('/login');
     if (user && id) fetchDocument(true);
   }, [user, loading, id]);
+
+  // Auto-refresh document silently when user switches back to this browser tab
+  useEffect(() => {
+    if (!user || !id) return;
+    const handleFocusRefresh = () => {
+      if (typeof window !== 'undefined' && window.document.visibilityState === 'visible') {
+        fetchDocument(false);
+      }
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    window.document.addEventListener('visibilitychange', handleFocusRefresh);
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      window.document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
+  }, [user, id]);
+
+  useEffect(() => {
+    if (document?.documentNumber) {
+      const prevTitle = window.document.title;
+      window.document.title = `${document.documentNumber} - ${document.title || 'ใบเสนอราคา'}`;
+      return () => {
+        window.document.title = prevTitle;
+      };
+    }
+  }, [document?.documentNumber, document?.title]);
 
   const handleDuplicate = async () => {
     if (!confirm(`คุณต้องการทำสำเนาเอกสาร ${document?.documentNumber} เป็นเอกสารฉบับใหม่ใช่หรือไม่?`)) return;
@@ -301,7 +484,13 @@ export default function DocumentDetailPage() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setDocument((prev: any) => ({ ...prev, status: newStatus, version: prev.version + 1 }));
+        const clearsReturn = ['PENDING_REVIEW', 'APPROVED', 'SENT', 'ACCEPTED'].includes(newStatus);
+        setDocument((prev: any) => ({
+          ...prev,
+          status: newStatus,
+          version: prev.version + 1,
+          ...(clearsReturn ? { returnReason: null, returnedByName: null, returnedAt: null } : {}),
+        }));
       } else if (res.status === 409) {
         alert(data.message || 'ข้อมูลขัดแย้งกับผู้ใช้อื่น กรุณารีเฟรช');
         fetchDocument();
@@ -315,13 +504,116 @@ export default function DocumentDetailPage() {
     }
   };
 
-  if (loading || fetching || !user || !document) {
+  const handleApproveDocument = async () => {
+    if (!document) return;
+    if (!confirm(`คุณต้องการอนุมัติเอกสาร "${document.documentNumber}" ใช่หรือไม่?\n(เมื่ออนุมัติแล้ว เอกสารจะถูกจัดเก็บในแท็บ "อนุมัติแล้ว")`)) return;
+    
+    setStatusUpdating(true);
+    try {
+      const res = await fetch(`/api/documents/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'APPROVED',
+          expectedVersion: document.version,
+          approvedBy: user?.name || activeRev?.approvedBy || undefined,
+          approvedDate: new Date().toISOString(),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setDocument((prev: any) => ({
+          ...prev,
+          status: 'APPROVED',
+          version: prev.version + 1,
+          returnReason: null,
+          returnedByName: null,
+          returnedAt: null,
+        }));
+        alert(`อนุมัติเอกสาร ${document.documentNumber} เรียบร้อยแล้ว`);
+      } else if (res.status === 409) {
+        alert(data.message || 'ข้อมูลขัดแย้งกับผู้ใช้อื่น กรุณารีเฟรช');
+        fetchDocument();
+      } else {
+        alert(data.error || 'ไม่สามารถอนุมัติเอกสารได้');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    } finally {
+      setStatusUpdating(false);
+    }
+  };
+
+  const handleReturnDocument = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!document) return;
+    setStatusUpdating(true);
+    try {
+      const cleanedReason = returnReasonInput.trim() || null;
+      const res = await fetch(`/api/documents/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'RETURNED',
+          returnReason: cleanedReason,
+          expectedVersion: document.version,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setDocument((prev: any) => ({
+          ...prev,
+          status: 'RETURNED',
+          returnReason: cleanedReason,
+          returnedByName: user?.name || prev.returnedByName,
+          returnedAt: new Date().toISOString(),
+          version: prev.version + 1,
+        }));
+        setShowReturnModal(false);
+        setReturnReasonInput('');
+      } else if (res.status === 409) {
+        alert(data.message || 'ข้อมูลขัดแย้งกับผู้ใช้อื่น กรุณารีเฟรช');
+        setShowReturnModal(false);
+        fetchDocument();
+      } else {
+        alert(data.error || 'ไม่สามารถส่งกลับแก้ไขได้');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    } finally {
+      setStatusUpdating(false);
+    }
+  };
+
+  const handleSaveInternalRefs = async () => {
+    if (!document) return;
+    setSavingInternalRef(true);
+    try {
+      const res = await fetch(`/api/documents/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          internalNotes: null,
+          internalReferenceImages: serializeInternalReferences(internalRefImages),
+        }),
+      });
+      if (res.ok) {
+        setInternalRefDirty(false);
+        await fetchDocument(false);
+      } else {
+        const data = await res.json().catch(() => null);
+        alert(data?.error || 'ไม่สามารถบันทึกข้อมูลอ้างอิงภายในได้');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    } finally {
+      setSavingInternalRef(false);
+    }
+  };
+
+  if (loading || fetching || !document) {
     return <div className="p-12 text-center text-slate-400">กำลังโหลดเอกสาร...</div>;
   }
-
-  const canEditDocument = canManageDocuments(user?.role || '');
-  const showCosts = canViewCosts(user?.role || '');
-  const showProfit = canViewProfit(user?.role || '');
 
   // Active revision object
   const activeRev =
@@ -338,10 +630,15 @@ export default function DocumentDetailPage() {
       (Number(it.amount) || 0) > 0
     )
   );
-  const activeAttachments = parseAttachments(activeRev);
-  const isAttachmentOnly = Boolean(activeAttachments.length > 0 && !hasCustomItems);
-  const activeTableStyle = parseBoqTableStyle(activeRev?.tableStyleJson);
-  const activePhotoConfig = parseSitePhotoConfig(activeRev?.sitePhotoUrl);
+  const isAttachmentOnly = Boolean(activeRev?.attachmentUrl && !hasCustomItems);
+
+  const isPdf = Boolean(
+    activeRev?.attachmentName?.toLowerCase().endsWith('.pdf') ||
+    activeRev?.attachmentUrl?.toLowerCase().includes('.pdf')
+  );
+  const isImage = Boolean(
+    /\.(jpg|jpeg|png|webp|svg)$/i.test(activeRev?.attachmentName || activeRev?.attachmentUrl || '')
+  );
 
   return (
     <div className="flex-1 flex flex-col pb-20">
@@ -352,86 +649,172 @@ export default function DocumentDetailPage() {
         ).toLocaleDateString('th-TH')}`}
         actions={
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Status Selector */}
-            {canEditDocument && <select
-                value={document.status}
-                disabled={statusUpdating}
-                onChange={(e) => handleStatusChange(e.target.value)}
-                className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white text-slate-800"
-              >
-                <option value="DRAFT">ร่างเอกสาร (Draft)</option>
-                <option value="IN_PROGRESS">กำลังจัดทำ (In Progress)</option>
-                <option value="PENDING_REVIEW">รอตรวจสอบ (Review)</option>
-                <option value="APPROVED">อนุมัติแล้ว (Approved)</option>
-                <option value="SENT">ส่งลูกค้าแล้ว (Sent)</option>
-                <option value="ACCEPTED">ลูกค้ารับราคา (Accepted)</option>
-                <option value="REJECTED">ปฏิเสธ (Rejected)</option>
-                <option value="CANCELLED">ยกเลิก (Cancelled)</option>
-              </select>}
+            {/* Status Workflow Action Buttons */}
+            {(document.status === 'IN_PROGRESS' || document.status === 'DRAFT' || document.status === 'RETURNED') && (
+              <>
+                <button
+                  type="button"
+                  disabled={statusUpdating}
+                  onClick={() => handleStatusChange('PENDING_REVIEW')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition disabled:opacity-50"
+                  title="ส่งรออนุมัติ (พร้อมตรวจ)"
+                >
+                  <span>📨</span>
+                  <span>ส่งรออนุมัติ</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={statusUpdating}
+                  onClick={handleApproveDocument}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition disabled:opacity-50"
+                  title="อนุมัติทันที"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>อนุมัติทันที</span>
+                </button>
+              </>
+            )}
+
+            {document.status === 'PENDING_REVIEW' && (
+              <>
+                <button
+                  type="button"
+                  disabled={statusUpdating}
+                  onClick={() => {
+                    setReturnReasonInput('');
+                    setShowReturnModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-300 shadow-xs transition disabled:opacity-50"
+                  title="ส่งกลับไปให้ผู้จัดทำแก้ไขเพิ่มเติม"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>ส่งกลับแก้ไข</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={statusUpdating}
+                  onClick={handleApproveDocument}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition disabled:opacity-50"
+                  title="อนุมัติเอกสารนี้"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>อนุมัติเอกสาร</span>
+                </button>
+              </>
+            )}
+
+            {document.status === 'APPROVED' && (
+              <>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <span>อนุมัติแล้ว</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={statusUpdating}
+                  onClick={() => {
+                    setReturnReasonInput('');
+                    setShowReturnModal(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200 transition disabled:opacity-50"
+                  title="ส่งเอกสารกลับไปแก้ไข"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>ส่งกลับแก้ไข</span>
+                </button>
+              </>
+            )}
 
             {/* Edit Button (Auto-Revision) */}
-            {canEditDocument && <Link
+            <Link
               href={`/documents/${id}/edit`}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
             >
               <Edit3 className="w-4 h-4" />
-              แก้ไขเอกสาร (รัน Rev ใหม่)
-            </Link>}
+              {['DRAFT', 'IN_PROGRESS'].includes(document.status)
+                ? 'แก้ไขร่างต่อ'
+                : 'แก้ไขเอกสาร (รัน Rev ใหม่)'}
+            </Link>
 
             {/* Print / PDF Actions */}
             {isAttachmentOnly ? (
-              <>
-                <Link
-                  href={`/documents/${id}/print?revId=${activeRev?.id}&view=attachment`}
-                  target="_blank"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
-                  title="เปิดดูไฟล์แนบต้นฉบับ"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>ดู / พิมพ์ไฟล์แนบ ({activeAttachments.length})</span>
-                </Link>
-
-                <Link
-                  href={`/documents/${id}/print?revId=${activeRev?.id}&view=form`}
-                  target="_blank"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold border border-slate-300"
-                  title="พิมพ์แบบฟอร์มใบเสนอราคาของระบบ"
-                >
-                  <FileText className="w-4 h-4 text-slate-500" />
-                  <span>แบบฟอร์มระบบ</span>
-                </Link>
-              </>
+              <Link
+                href={`/documents/${id}/print?revId=${activeRev?.id}&view=attachment`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
+                title="เปิดดูและสั่งพิมพ์ไฟล์แนบต้นฉบับ"
+              >
+                <Printer className="w-4 h-4" />
+                <span>พิมพ์ / ดูไฟล์แนบต้นฉบับ ({activeRev?.attachmentName ? (activeRev.attachmentName.length > 20 ? activeRev.attachmentName.slice(0, 18) + '...' : activeRev.attachmentName) : 'ไฟล์แนบ'})</span>
+              </Link>
             ) : (
               <Link
-                href={`/documents/${id}/print?revId=${activeRev?.id}`}
-                target="_blank"
+                href={`/documents/${id}/print?revId=${activeRev?.id}&view=form`}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs"
               >
                 <Printer className="w-4 h-4" />
-                พิมพ์ / ส่งออก PDF
+                <span>พิมพ์ / ส่งออก PDF</span>
               </Link>
             )}
 
-            {/* Delete Draft Only (3-Step Confirmation) */}
-            {canEditDocument && canDeleteDocumentStatus(document.status) && (
+            {/* Delete Draft Button — ONLY visible on unsent DRAFT / IN_PROGRESS documents, requires 3-step confirmation */}
+            {['DRAFT', 'IN_PROGRESS'].includes(document.status) && (
               <button
                 type="button"
-                onClick={() => setShowDeleteModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-xs font-semibold border border-rose-200 transition"
-                title="ลบได้เฉพาะเอกสารร่าง / กำลังจัดทำ (ยืนยัน 3 รอบ)"
+                onClick={() => setDeleteConfirmStep(1)}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-semibold transition"
+                title="ลบเอกสารร่างฉบับนี้ (ต้องยืนยัน 3 รอบ)"
               >
-                <Trash2 className="w-4 h-4" />
-                ลบเอกสารร่าง
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>ลบเอกสารร่าง</span>
               </button>
             )}
           </div>
         }
       />
 
-      <div className="p-6 max-w-7xl mx-auto w-full space-y-6">
-        {/* Revision Switcher Banner */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+      <div className={`p-6 mx-auto w-full space-y-6 ${showRefPanel && activeTab === 'boq' ? 'max-w-[1500px]' : 'max-w-7xl'}`}>
+        {/* Returned for Revision Alert Banner */}
+        {document.status === 'RETURNED' && (
+          <div className="no-print bg-rose-50 border border-rose-200 rounded-xl p-4 shadow-xs flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 mt-0.5">
+                <RotateCcw className="w-4 h-4" />
+              </div>
+              <div className="space-y-1 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-rose-800 text-sm">เอกสารถูกส่งกลับแก้ไข</span>
+                  {document.returnedByName && (
+                    <span className="text-rose-600">
+                      โดย <strong>{document.returnedByName}</strong>
+                      {document.returnedAt && (
+                        <> • {new Date(document.returnedAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}</>
+                      )}
+                    </span>
+                  )}
+                </div>
+                {document.returnReason ? (
+                  <div className="bg-white/90 border border-rose-200 rounded-lg px-3 py-2 text-slate-800 whitespace-pre-line">
+                    <span className="font-semibold text-rose-700">หมายเหตุ: </span>
+                    {document.returnReason}
+                  </div>
+                ) : (
+                  <p className="text-rose-700/80">กรุณาตรวจสอบและแก้ไขรายละเอียด จากนั้นกด &quot;ส่งรออนุมัติ&quot; อีกครั้ง</p>
+                )}
+              </div>
+            </div>
+            <Link
+              href={`/documents/${id}/edit`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs shrink-0 transition"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              เข้าไปแก้ไขเอกสาร
+            </Link>
+          </div>
+        )}
+
+        {/* Revision Switcher & Quick Navigation Bar */}
+        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
               กำลังดูเวอร์ชัน:
             </span>
@@ -442,23 +825,97 @@ export default function DocumentDetailPage() {
             >
               {document.revisions?.map((rev: any) => (
                 <option key={rev.id} value={rev.id}>
-                  {rev.revisionCode} {rev.isLatest ? '(ฉบับล่าสุด)' : ''} - {rev.revisionReason}
-                  {showCosts ? ` (฿${rev.grandTotal?.toLocaleString('th-TH')})` : ''}
+                  {rev.revisionCode} {rev.isLatest ? '(ฉบับล่าสุด)' : ''} - {rev.revisionReason} (฿
+                  {rev.grandTotal?.toLocaleString('th-TH')})
                 </option>
               ))}
             </select>
 
             <RevisionBadge code={activeRev?.revisionCode || 'Rev.00'} isLatest={isViewingLatest} />
+
+            <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 ml-2 border-l border-slate-200 pl-3">
+              <span>
+                ผู้สร้าง: <strong className="text-slate-800">{activeRev?.createdBy?.name}</strong>
+              </span>
+              <span>•</span>
+              <span>
+                {new Date(activeRev?.documentDate).toLocaleDateString('th-TH')}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-slate-500">
-            <span>
-              ผู้สร้าง Revision: <strong className="text-slate-800">{activeRev?.createdBy?.name}</strong>
-            </span>
-            <span>•</span>
-            <span>
-              วันที่จัดทำ: {new Date(activeRev?.documentDate).toLocaleDateString('th-TH')}
-            </span>
+          {/* Clean Navigation Tabs */}
+          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
+            {activeRev?.attachmentUrl && (
+              <button
+                onClick={() => setActiveTab('attachment')}
+                className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
+                  activeTab === 'attachment' || (isAttachmentOnly && activeTab === 'boq')
+                    ? 'bg-white text-emerald-700 shadow-xs font-bold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                <span>📄 ไฟล์แนบต้นฉบับ</span>
+              </button>
+            )}
+            <button
+              onClick={() => setActiveTab('boq')}
+              className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
+                activeTab === 'boq' && (!isAttachmentOnly || !activeRev?.attachmentUrl)
+                  ? 'bg-white text-blue-700 shadow-xs font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{isAttachmentOnly ? 'หน้าฟอร์มใบเสนอราคา (ว่าง)' : 'หน้าฟอร์มใบเสนอราคา'}</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('revisions')}
+              className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
+                activeTab === 'revisions'
+                  ? 'bg-white text-blue-700 shadow-xs font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>ประวัติ Revision ({document.revisions?.length})</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('audit')}
+              className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
+                activeTab === 'audit'
+                  ? 'bg-white text-blue-700 shadow-xs font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Audit Logs ({document.auditLogs?.length})</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowRefPanel((v) => !v)}
+            className={`no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+              showRefPanel
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+            }`}
+            title="เปิด/ซ่อนเอกสารอ้างอิงภายใน (แชท LINE / โน้ตต้นทุน — ไม่แสดงใน PDF)"
+          >
+            {showRefPanel ? (
+              <PanelRightClose className="w-3.5 h-3.5" />
+            ) : (
+              <PanelRightOpen className="w-3.5 h-3.5" />
+            )}
+            <span>อ้างอิงภายใน</span>
+            {internalRefImages.length > 0 && (
+              <span className={`px-1.5 rounded-full text-[10px] font-bold ${showRefPanel ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-700'}`}>
+                {internalRefImages.length}
+              </span>
+            )}
+          </button>
           </div>
         </div>
 
@@ -481,580 +938,234 @@ export default function DocumentDetailPage() {
           </div>
         )}
 
-        {/* Info Header Card */}
-        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 text-xs">
-            <div>
-              <span className="text-slate-400 font-semibold block mb-0.5">ประเภทเอกสาร</span>
-              <DocTypeBadge type={document.documentType} />
-              <div className="mt-2 text-slate-500">
-                สถานะ: <StatusBadge status={document.status} />
-              </div>
-            </div>
-
-            <div>
-              <span className="text-slate-400 font-semibold block mb-0.5">ลูกค้า / ผู้สั่งจ้าง</span>
-              <div className="font-bold text-slate-800 text-sm">
-                {document.customerName || document.customer?.name || '-'}
-              </div>
-              <div className="text-slate-500 mt-0.5">
-                เลขประจำตัวผู้เสียภาษี: {document.customerTaxId || document.customer?.taxId || '-'}
-              </div>
-              <div className="text-slate-500 truncate mt-0.5">
-                ที่อยู่: {document.customerAddress || document.customer?.address || '-'}
-              </div>
-            </div>
-
-            <div>
-              <span className="text-slate-400 font-semibold block mb-0.5">สถานที่ปฏิบัติงาน</span>
-              <div className="font-bold text-slate-800 text-sm flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-slate-400" />
-                {document.workingLocation || document.location?.name || '-'}
-              </div>
-            </div>
-
-            <div>
-              <span className="text-slate-400 font-semibold block mb-0.5">การทำงานร่วมกัน</span>
-              <div className="text-slate-700">
-                ผู้จัดทำ:{' '}
-                <strong className="text-slate-900">{document.createdBy?.name}</strong>
-              </div>
-              <div className="text-slate-600 mt-0.5">
-                แก้ไขล่าสุดโดย: {document.updatedBy?.name}
-              </div>
-              <div className="text-slate-400 mt-0.5">
-                เวอร์ชันข้อมูล: v{document.version} (Optimistic Locking Protected)
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="border-b border-slate-200 flex items-center gap-6 text-sm font-semibold">
-          <button
-            onClick={() => setActiveTab('boq')}
-            className={`pb-3 transition relative flex items-center gap-1.5 ${
-              activeTab === 'boq'
-                ? 'text-blue-600 border-b-2 border-blue-600'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            {isAttachmentOnly ? (
-              <>
-                <FileText className="w-4 h-4 text-emerald-600" />
-                <span>📄 ไฟล์แนบ ({activeAttachments.length})</span>
-              </>
-            ) : (
-              <>
-                <Layers className="w-4 h-4" />
-                <span>ตารางรายการ BOQ และราคา</span>
-              </>
-            )}
-          </button>
-          <button
-            onClick={() => setActiveTab('revisions')}
-            className={`pb-3 transition relative flex items-center gap-1.5 ${
-              activeTab === 'revisions'
-                ? 'text-blue-600 border-b-2 border-blue-600'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <History className="w-4 h-4" />
-            ประวัติ Revision ({document.revisions?.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('audit')}
-            className={`pb-3 transition relative flex items-center gap-1.5 ${
-              activeTab === 'audit'
-                ? 'text-blue-600 border-b-2 border-blue-600'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            บันทึก Audit Logs ({document.auditLogs?.length})
-          </button>
-        </div>
-
-        {/* Tab 1: BOQ Items & Financial Summary */}
-        {activeTab === 'boq' && (
+        {/* Tab: Attachment View (when clicked directly OR when document is attachment-only) */}
+        {(activeTab === 'attachment' || (activeTab === 'boq' && isAttachmentOnly && activeRev?.attachmentUrl)) && (
           <div className="space-y-6">
-            {/* Reference Attachments Section */}
-            <ReferenceAttachmentsCard
-              attachments={activeAttachments}
-              canEdit={canEditDocument}
-              uploading={uploadingAttachment}
-              onUploadFiles={handleUploadAttachments}
-              onRemove={handleRemoveAttachmentAt}
-              onSetPrimary={handleSetPrimaryAttachment}
-            />
-
-            {/* BOQ Table, Terms, Calculations, Signatures - Hidden if it's an attachment-only document */}
-            {(!isAttachmentOnly || showSystemDetails) ? (
-              <>
-                {isAttachmentOnly && showSystemDetails && (
-                  <div className="flex justify-between items-center bg-blue-50 border border-blue-200 p-3 rounded-xl mb-4">
-                    <span className="text-xs font-bold text-blue-900">
-                      แบบฟอร์มตารางระบบและข้อมูลลายเซ็น:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowSystemDetails(false)}
-                      className="text-xs text-blue-700 font-bold hover:underline"
-                    >
-                      ✕ ซ่อนตารางระบบ
-                    </button>
+            <div className="max-w-5xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden">
+              <div className="p-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                    <FileText className="w-5 h-5" />
                   </div>
-                )}
-                <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="font-bold text-sm text-slate-900">
-                  รายการงานในฉบับ {activeRev?.revisionCode} (เหตุผล: {activeRev?.revisionReason})
-                </h3>
-                <span className="text-xs text-slate-500">
-                  หน่วยเงิน: บาท (THB)
-                </span>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
-                  <thead>
-                    <tr
-                      className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200"
-                      style={{
-                        ...(activeTableStyle.headerBg ? { backgroundColor: activeTableStyle.headerBg } : {}),
-                        ...(activeTableStyle.headerText ? { color: activeTableStyle.headerText } : {}),
-                      }}
-                    >
-                      <th className="p-2.5 text-center w-12">ลำดับ</th>
-                      <th className="p-2.5 text-left min-w-[260px]">รายการ / รายละเอียดงาน</th>
-                      <th className="p-2.5 text-center w-16">หน่วย</th>
-                      <th className="p-2.5 text-right w-16">จำนวน</th>
-                      {showCosts && <>
-                        <th
-                          className={`p-2.5 text-center border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'bg-blue-50 border-blue-200'}`}
-                          colSpan={2}
-                        >
-                          Material Charge (ค่าวัสดุ)
-                        </th>
-                        <th
-                          className={`p-2.5 text-center border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'bg-emerald-50 border-emerald-200'}`}
-                          colSpan={2}
-                        >
-                          Labour Charge (ค่าแรง)
-                        </th>
-                        <th className={`p-2.5 text-right w-28 border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'border-slate-200'}`}>
-                          Total (รวมเงิน)
-                        </th>
-                      </>}
-                    </tr>
-                    <tr
-                      className="bg-slate-50 text-slate-600 font-medium border-b border-slate-200 text-[11px]"
-                      style={{
-                        ...(activeTableStyle.headerBg ? { backgroundColor: activeTableStyle.headerBg } : {}),
-                        ...(activeTableStyle.headerText ? { color: activeTableStyle.headerText } : {}),
-                      }}
-                    >
-                      <th colSpan={4}></th>
-                      {showCosts && <>
-                        <th className={`p-1.5 text-right w-24 border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'bg-blue-50/50 border-blue-200'}`}>ราคา/หน่วย</th>
-                        <th className={`p-1.5 text-right w-24 ${activeTableStyle.headerBg ? '' : 'bg-blue-50/50'}`}>รวมค่าของ</th>
-                        <th className={`p-1.5 text-right w-24 border-l ${activeTableStyle.headerBg ? 'border-white/30' : 'bg-emerald-50/50 border-emerald-200'}`}>ราคา/หน่วย</th>
-                        <th className={`p-1.5 text-right w-24 ${activeTableStyle.headerBg ? '' : 'bg-emerald-50/50'}`}>รวมค่าแรง</th>
-                        <th></th>
-                      </>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(activeRev?.categories || []).map((cat: any, cIdx: number) => {
-                      const items = cat.items || [];
-                      const catTitle = (cat.name || '').trim();
-                      const catStyle = parseBoqRowStyle(cat.styleJson);
-                      const isSingleSelfItem =
-                        items.length === 1 &&
-                        (!items[0].description?.trim() || items[0].description.trim() === catTitle);
-
-                      if (isSingleSelfItem) {
-                        const it = items[0];
-                        const itemStyle = parseBoqRowStyle(it.styleJson || cat.styleJson);
-                        const matAmt =
-                          it.materialAmount !== undefined && it.materialAmount !== null
-                            ? it.materialAmount
-                            : (it.quantity || 1) * (it.materialPrice || 0);
-                        const labAmt =
-                          it.laborAmount !== undefined && it.laborAmount !== null
-                            ? it.laborAmount
-                            : (it.quantity || 1) * (it.laborPrice || 0);
-
-                        return (
-                          <tr
-                            key={cat.id || cIdx}
-                            className="hover:bg-slate-50 transition font-semibold text-slate-900"
-                            style={itemStyle.rowBg ? { backgroundColor: itemStyle.rowBg } : undefined}
-                          >
-                            <td className="p-2.5 text-center font-mono text-slate-900" style={resolveCellStyle(itemStyle, 'items')}>
-                              {cIdx + 1}
-                            </td>
-                            <td className="p-2.5 font-bold text-slate-900 whitespace-pre-wrap" style={resolveCellStyle(itemStyle, 'description')}>
-                              {catTitle || it.description}
-                              {it.specification && (
-                                <div className="font-normal text-slate-600 text-[11px] mt-0.5 whitespace-pre-wrap">
-                                  {it.specification}
-                                </div>
-                              )}
-                            </td>
-                            <td className="p-2.5 text-center font-normal text-slate-600" style={resolveCellStyle(itemStyle, 'unit')}>{it.unit || 'JOB'}</td>
-                            <td className="p-2.5 text-right font-mono font-normal text-slate-800" style={resolveCellStyle(itemStyle, 'quantity')}>
-                              {it.quantity}
-                            </td>
-                            {showCosts && <>
-                              <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 border-l border-blue-100 text-slate-700" style={resolveCellStyle(itemStyle, 'materialPrice')}>
-                                {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
-                              </td>
-                              <td className="p-2.5 text-right font-mono font-normal bg-blue-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'materialAmount')}>
-                                {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
-                              </td>
-                              <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 border-l border-emerald-100 text-slate-700" style={resolveCellStyle(itemStyle, 'laborPrice')}>
-                                {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
-                              </td>
-                              <td className="p-2.5 text-right font-mono font-normal bg-emerald-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'laborAmount')}>
-                                {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
-                              </td>
-                              <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200" style={resolveCellStyle(itemStyle, 'total')}>
-                                ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                              </td>
-                            </>}
-                          </tr>
-                        );
-                      }
-
-                      return (
-                        <React.Fragment key={cat.id || cIdx}>
-                          <tr
-                            className="bg-slate-100/80 font-bold text-slate-900 border-t border-b border-slate-200"
-                            style={catStyle.rowBg ? { backgroundColor: catStyle.rowBg } : undefined}
-                          >
-                            <td className="p-2.5 text-center font-mono text-slate-900" style={resolveCellStyle(catStyle, 'items')}>
-                              {cIdx + 1}
-                            </td>
-                            <td colSpan={showCosts ? 7 : 3} className="p-2.5" style={resolveCellStyle(catStyle, 'description')}>
-                              {cat.name}
-                            </td>
-                            {showCosts && <td className="p-2.5 text-right font-mono text-blue-900" style={resolveCellStyle(catStyle, 'total')}>
-                              ฿{cat.subtotal?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                            </td>}
-                          </tr>
-
-                          {(() => {
-                            let subCounter = 0;
-                            return items.map((it: any) => {
-                              const itemStyle = parseBoqRowStyle(it.styleJson);
-                              const isNumberedSub = itemStyle.rowKind === 'subitem';
-                              const matAmt = it.materialAmount !== undefined && it.materialAmount !== null
-                                ? it.materialAmount
-                                : ((it.quantity || 1) * (it.materialPrice || 0));
-                              const labAmt = it.laborAmount !== undefined && it.laborAmount !== null
-                                ? it.laborAmount
-                                : ((it.quantity || 1) * (it.laborPrice || 0));
-
-                              const rawDesc = (it.description || '').trim();
-                              const isSelfRow = rawDesc === catTitle;
-                              const displayDesc = isNumberedSub
-                                ? rawDesc.replace(/^\s*[-•]\s*/, '').trim()
-                                : isSelfRow || !rawDesc
-                                ? rawDesc
-                                : rawDesc.startsWith('-') || rawDesc.startsWith('•')
-                                ? rawDesc
-                                : `- ${rawDesc}`;
-
-                              const subNo = isNumberedSub ? `${cIdx + 1}.${++subCounter}` : '';
-
-                              return (
-                                <tr
-                                  key={it.id}
-                                  className={`hover:bg-slate-50 transition ${isNumberedSub ? 'bg-blue-50/20' : ''}`}
-                                  style={itemStyle.rowBg ? { backgroundColor: itemStyle.rowBg } : undefined}
-                                >
-                                  <td
-                                    className={`p-2.5 text-center font-mono ${isNumberedSub ? 'font-bold text-blue-900' : 'text-slate-400'}`}
-                                    style={resolveCellStyle(itemStyle, 'items')}
-                                  >
-                                    {subNo}
-                                  </td>
-                                  <td
-                                    className={`p-2.5 text-slate-900 whitespace-pre-wrap ${isSelfRow || isNumberedSub ? 'font-bold' : 'font-normal pl-5'}`}
-                                    style={resolveCellStyle(itemStyle, 'description')}
-                                  >
-                                    {displayDesc}
-                                    {it.specification && (
-                                      <div className="text-slate-500 text-[11px] mt-0.5 pl-2 whitespace-pre-wrap">
-                                        {it.specification}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="p-2.5 text-center text-slate-600" style={resolveCellStyle(itemStyle, 'unit')}>{it.unit || 'JOB'}</td>
-                                  <td className="p-2.5 text-right font-mono text-slate-800" style={resolveCellStyle(itemStyle, 'quantity')}>
-                                    {it.quantity}
-                                  </td>
-                                  {showCosts && <>
-                                    <td className="p-2.5 text-right font-mono bg-blue-50/20 border-l border-blue-100 text-slate-700" style={resolveCellStyle(itemStyle, 'materialPrice')}>
-                                      {it.materialPrice > 0 ? it.materialPrice.toLocaleString('th-TH') : '-'}
-                                    </td>
-                                    <td className="p-2.5 text-right font-mono bg-blue-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'materialAmount')}>
-                                      {matAmt > 0 ? matAmt.toLocaleString('th-TH') : '-'}
-                                    </td>
-                                    <td className="p-2.5 text-right font-mono bg-emerald-50/20 border-l border-emerald-100 text-slate-700" style={resolveCellStyle(itemStyle, 'laborPrice')}>
-                                      {it.laborPrice > 0 ? it.laborPrice.toLocaleString('th-TH') : '-'}
-                                    </td>
-                                    <td className="p-2.5 text-right font-mono bg-emerald-50/20 text-slate-800" style={resolveCellStyle(itemStyle, 'laborAmount')}>
-                                      {labAmt > 0 ? labAmt.toLocaleString('th-TH') : '-'}
-                                    </td>
-                                    <td className="p-2.5 text-right font-mono font-bold text-slate-900 border-l border-slate-200" style={resolveCellStyle(itemStyle, 'total')}>
-                                      ฿{it.amount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                                    </td>
-                                  </>}
-                                </tr>
-                              );
-                            });
-                          })()}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Financial Summary & Commercial Terms */}
-            <div className={`grid grid-cols-1 ${showCosts ? 'md:grid-cols-2' : ''} gap-6`}>
-              {/* Terms */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-3 text-xs">
-                <h4 className="font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2">
-                  เงื่อนไขและข้อกำหนด
-                </h4>
-                <div>
-                  <span className="text-slate-400 font-semibold block">ระยะเวลาดำเนินงาน:</span>
-                  <span className="text-slate-800 font-medium">
-                    {activeRev?.executionDuration || 'ตามที่ตกลงในสัญญา'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">ระยะเวลารับประกัน:</span>
-                  <span className="text-slate-800 font-medium">
-                    {activeRev?.warrantyDuration || '1 ปี นับจากวันส่งมอบงาน'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">เงื่อนไขการชำระเงิน:</span>
-                  <span className="text-slate-800 font-medium">
-                    {activeRev?.paymentTerms || '-'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">หมายเหตุ:</span>
-                  <span className="text-slate-600">{activeRev?.notes || '-'}</span>
-                </div>
-              </div>
-
-              {/* Calculations breakdown */}
-              {showCosts && <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-2.5 text-xs">
-                {(Number(activeRev?.contractYears) || 1) > 1 && (
-                  <>
-                    <div className="flex justify-between py-1 border-b border-slate-100">
-                      <span className="text-slate-600">รวมราคา 1 ปี:</span>
-                      <span className="font-mono font-bold text-slate-800">
-                        ฿{(Math.round(((Number(activeRev?.subtotal) || 0) / Number(activeRev?.contractYears)) * 100) / 100).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-100 bg-amber-50/70 px-1.5 rounded">
-                      <span className="text-amber-900 font-semibold">รวมเงิน {activeRev.contractYears} ปี:</span>
-                      <span className="font-mono font-bold text-amber-900">
-                        ฿{activeRev?.subtotal?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                  </>
-                )}
-                <div className="flex justify-between py-1 border-b border-slate-100">
-                  <span className="text-slate-600">ค่าใช้จ่ายทั้งหมด (Subtotal):</span>
-                  <span className="font-mono font-bold text-slate-800">
-                    ฿{activeRev?.subtotal?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-
-                {showProfit && <div className="flex justify-between py-1 border-b border-slate-100">
-                  <span className="text-slate-600">
-                    ค่าดำเนินการและผลกำไร ({activeRev?.overheadRate || 10}%):
-                  </span>
-                  <span className="font-mono font-bold text-slate-800">
-                    ฿{(activeRev?.overheadAmount || 0)?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>}
-
-                <div className="flex justify-between py-1 border-b border-slate-100">
-                  <span className="text-slate-600">ราคารวมทั้งหมด (Total Before VAT):</span>
-                  <span className="font-mono font-bold text-slate-800">
-                    ฿{activeRev?.totalBeforeVat?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-
-                <div className="flex justify-between py-1 border-b border-slate-100">
-                  <span className="text-slate-600">ภาษีมูลค่าเพิ่ม VAT {activeRev?.vatRate}%:</span>
-                  <span className="font-mono font-bold text-slate-800">
-                    ฿{activeRev?.vatAmount?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-
-                <div className="flex justify-between py-2 border-t-2 border-slate-300 text-sm">
-                  <span className="font-bold text-slate-900">รวมยอดเงินทั้งหมด (Grand Total):</span>
-                  <span className="font-mono font-extrabold text-blue-900 text-base">
-                    ฿{activeRev?.grandTotal?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-
-                <div className="p-2.5 rounded bg-blue-50 border border-blue-200 text-blue-950 font-medium text-center">
-                  ({activeRev?.thaiBahtText})
-                </div>
-                </div>}
-            </div>
-
-            {/* Signature Boxes (Matching authentic print format) */}
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
-                  ผู้ลงนามในเอกสารและลายเซ็นดิจิทัล (Signatures)
-                </h4>
-                {canEditDocument && <Link
-                  href={`/documents/${id}/edit`}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>แก้ไขผู้ลงนาม/วันที่/ลายเซ็น</span>
-                </Link>}
-              </div>
-
-              <div className="border border-slate-800 grid grid-cols-1 md:grid-cols-2 text-center text-xs divide-y md:divide-y-0 md:divide-x divide-slate-800 bg-white">
-                {/* Col 1: ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น */}
-                <div className="p-4 flex flex-col justify-between min-h-[140px]">
-                  <div className="font-bold text-slate-900">ยืนยันการสั่งซื้อสินค้าตามรายการข้างต้น</div>
-                  <div className="my-auto flex flex-col items-center justify-center pt-2">
-                    {activeRev?.clientSignatureUrl ? (
-                      <img
-                        src={activeRev.clientSignatureUrl}
-                        alt="Client Signature"
-                        className="h-10 object-contain mb-1"
-                      />
-                    ) : activeRev?.clientSignerName ? (
-                      <div className="font-bold text-slate-800 text-xs mb-1">{activeRev.clientSignerName}</div>
-                    ) : null}
-                    <div className="w-full border-b border-dashed border-slate-400 max-w-[190px] mt-1"></div>
-                    <div className="font-bold text-slate-900 mt-1">ผู้อนุมัติการสั่งซื้อ</div>
-                  </div>
-                  <div className="mt-auto flex items-end justify-start pl-4 gap-1.5 w-full max-w-[220px] mx-auto text-[11px] text-slate-700">
-                    <span className="shrink-0 pb-0.5">วันที่</span>
-                    <div className="flex-1 border-b border-dotted border-slate-400 relative flex items-center justify-center h-4">
-                      {activeRev?.clientSignedDate ? (
-                        <span className="font-mono text-xs text-slate-800 absolute bottom-0.5 text-center">
-                          {new Date(activeRev.clientSignedDate).toLocaleDateString('th-TH')}
+                  <div>
+                    <h3 className="font-bold text-sm text-white flex items-center gap-2">
+                      <span>{activeRev?.attachmentName || 'ไฟล์เอกสารแนบต้นฉบับ'}</span>
+                      {activeRev?.attachmentSize ? (
+                        <span className="text-[11px] font-normal text-slate-400">
+                          ({Math.round(activeRev.attachmentSize / 1024)} KB)
                         </span>
                       ) : null}
-                    </div>
+                    </h3>
+                    <p className="text-xs text-slate-400">เอกสารแนบต้นฉบับสัญญา / BOQ เดิมสำหรับโครงการนี้</p>
                   </div>
                 </div>
 
-                {/* Col 2: ผู้มีอำนาจลงนาม (AUTHORIZED SIGNATURE) */}
-                <div className="p-4 flex flex-col justify-between min-h-[140px]">
-                  <div className="my-auto flex flex-col items-center justify-center">
-                    {activeRev?.approvedSignatureUrl ? (
-                      <img
-                        src={activeRev.approvedSignatureUrl}
-                        alt="Signature"
-                        className="h-11 object-contain mb-1"
-                        onError={(e) => {
-                          (e.target as HTMLElement).style.display = 'none';
-                        }}
-                      />
-                    ) : (
-                      <div className="h-11"></div>
-                    )}
-                    <div className="font-semibold text-slate-900 text-xs">
-                      (  {activeRev?.approvedBy || 'นายเด่นศักดิ์ พูลเพิ่ม'}  )
-                    </div>
-                    <div className="font-bold text-slate-900 text-xs mt-0.5">ผู้มีอำนาจลงนาม</div>
-                    <div className="font-bold text-slate-800 text-[11px] mt-0.5">(AUTHORIZED SIGNATURE)</div>
-                  </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={activeRev?.attachmentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold border border-slate-700 transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>เปิดแท็บใหม่เต็มจอ</span>
+                  </a>
+                  <a
+                    href={activeRev?.attachmentUrl}
+                    download={activeRev?.attachmentName || 'attachment'}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>ดาวน์โหลดไฟล์</span>
+                  </a>
                 </div>
               </div>
-            </div>
-            </>
-            ) : (
-              <div className="text-center pt-2 pb-2">
-                <button
-                  type="button"
-                  onClick={() => setShowSystemDetails(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 text-xs font-semibold border border-slate-300 transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>แสดงแบบฟอร์มตารางระบบและลายเซ็นเพิ่มเติม (Advanced)</span>
-                </button>
-              </div>
-            )}
 
-            {/* Attached Photo Section (Site / Equipment Photo with per-page count, page assignment, inline captions & drawing) */}
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
-              {canEditDocument ? (
-                <SitePhotoSectionsEditor
-                  config={activePhotoConfig}
-                  onChange={handlePhotoConfigChange}
-                  savingStatus={photoSaveStatus}
-                />
-              ) : activePhotoConfig.sections.length > 0 ? (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between text-xs text-slate-600 font-semibold border-b border-slate-100 pb-2">
-                    <span className="flex items-center gap-1.5">
-                      <Camera className="w-4 h-4 text-blue-600" />
-                      รูปภาพประกอบหน้างาน ({activePhotoConfig.photosPerPage} รูป/หน้า)
-                    </span>
-                    <span className="text-[11px] text-slate-400">คลิกที่รูปเพื่อเปิดดูรูปใหญ่</span>
-                  </div>
-                  {activePhotoConfig.sections.map((sec, sIdx) => (
-                    <div key={sIdx} className="space-y-2">
-                      {sec.title && (
-                        <div className="text-xs font-bold text-slate-800 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 inline-block">
-                          {sec.title}
-                        </div>
-                      )}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                        {sec.photos.map((photo, pIdx) => (
-                          <div key={pIdx} className="bg-slate-50 p-2 rounded-xl border border-slate-200 space-y-1.5">
-                            <a href={photo.url} target="_blank" rel="noreferrer" className="block w-full h-36 rounded-lg overflow-hidden bg-white border border-slate-200 flex items-center justify-center">
-                              <img
-                                src={photo.url}
-                                alt={photo.caption || `รูปภาพประกอบ ${pIdx + 1}`}
-                                className="w-full h-full object-contain"
-                              />
-                            </a>
-                            {photo.caption && (
-                              <p className="text-[11px] text-slate-700 text-center whitespace-pre-line">{photo.caption}</p>
-                            )}
-                            {photo.pageNumber && (
-                              <div className="text-[10px] text-blue-700 text-center font-semibold">
-                                พิมพ์หน้า {photo.pageNumber}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+              {isPdf ? (
+                <div className="bg-slate-100 p-2">
+                  <iframe
+                    src={activeRev?.attachmentUrl}
+                    className="w-full h-[85vh] min-h-[750px] border-0 rounded-lg bg-white"
+                    title="Attached Document Preview"
+                  />
+                </div>
+              ) : isImage ? (
+                <div className="bg-slate-100 p-6 flex justify-center items-center min-h-[500px]">
+                  <img
+                    src={activeRev?.attachmentUrl}
+                    alt="Attached Document"
+                    className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-md border border-slate-200 bg-white"
+                  />
                 </div>
               ) : (
-                <div className="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center bg-slate-50/50">
-                  <ImageIcon className="w-10 h-10 text-slate-400 mx-auto mb-2" />
-                  <div className="text-xs font-semibold text-slate-700">
-                    ยังไม่มีรูปภาพประกอบสำหรับเอกสารนี้
+                <div className="bg-white p-12 text-center space-y-4">
+                  <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
+                    <FileText className="w-8 h-8" />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-base text-slate-800">{activeRev?.attachmentName}</h4>
+                    <p className="text-xs text-slate-500 mt-1">ไฟล์แนบเป็นไฟล์เอกสารสำนักงาน (Excel / Word / CSV) ซึ่งเบราว์เซอร์ไม่สามารถพรีวิวในหน้าเว็บได้โดยตรง</p>
+                  </div>
+                  <div className="pt-2">
+                    <a
+                      href={activeRev?.attachmentUrl}
+                      download={activeRev?.attachmentName || 'document'}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md transition"
+                    >
+                      <FileDown className="w-4 h-4" />
+                      <span>ดาวน์โหลดไฟล์นี้เพื่อเปิดดู</span>
+                    </a>
                   </div>
                 </div>
               )}
             </div>
+
+            {/* Attachment Management Bar at Bottom */}
+            <div className="max-w-5xl mx-auto w-full flex flex-wrap items-center justify-between gap-3 p-3.5 bg-white rounded-xl border border-slate-200 text-xs shadow-xs">
+              <div className="flex items-center gap-2 text-slate-600">
+                <Paperclip className="w-4 h-4 text-blue-600" />
+                <span className="font-semibold text-slate-800">จัดการไฟล์แนบ:</span>
+                <span>{activeRev?.attachmentName}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingAttachment ? 'กำลังอัปโหลด...' : 'เปลี่ยนไฟล์แนบใหม่'}</span>
+                  <input
+                    type="file"
+                    accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,.png,.jpg,.jpeg,.webp"
+                    disabled={uploadingAttachment}
+                    onChange={handleAttachmentUpload}
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleRemoveAttachment}
+                  className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
+                  title="ลบไฟล์แนบ"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Attached Photo Section */}
+            {parseSitePhotos(activeRev?.sitePhotoUrl).length > 0 && (
+              <div className="max-w-5xl mx-auto w-full bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                    <Camera className="w-4 h-4 text-blue-600" />
+                    <span>ภาพถ่ายหน้างาน / อุปกรณ์ ({parseSitePhotos(activeRev?.sitePhotoUrl).length} รูป)</span>
+                  </div>
+                  <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>+ เพิ่มรูป</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={uploadingPhoto}
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {parseSitePhotos(activeRev?.sitePhotoUrl).map((photoUrl: string, pIdx: number) => (
+                    <div key={pIdx} className="relative group bg-slate-50 p-1.5 rounded-lg border border-slate-200">
+                      <img
+                        src={photoUrl}
+                        alt={`รูปภาพ ${pIdx + 1}`}
+                        className="w-full h-24 object-contain rounded"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSpecificPhoto(pIdx)}
+                        className="absolute top-2 right-2 p-1 bg-white/90 hover:bg-rose-600 hover:text-white rounded text-rose-600 shadow-xs transition"
+                        title="ลบรูปนี้"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab: Form View (The Authentic Quotation / BOQ Sheet) */}
+        {activeTab === 'boq' && (!isAttachmentOnly || !activeRev?.attachmentUrl) && (
+          <div className="space-y-6">
+            {activeRev?.attachmentUrl && (
+              <div className="max-w-[210mm] mx-auto w-full bg-emerald-50 border border-emerald-300 rounded-xl p-3 flex items-center justify-between text-xs text-emerald-950 shadow-xs">
+                <div className="flex items-center gap-2.5">
+                  <FileText className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    เอกสารนี้มีไฟล์แนบต้นฉบับ: <strong>{activeRev.attachmentName}</strong>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('attachment')}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs cursor-pointer"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>เปิดดูไฟล์แนบ</span>
+                </button>
+              </div>
+            )}
+                {/* The Quotation Paper Sheet + Optional Internal Reference Panel */}
+                <div className="flex flex-col xl:flex-row gap-6 items-start justify-center">
+                  <div className="flex-1 min-w-0 w-full">
+                    <QuotationPaper
+                      document={document}
+                      activeRev={activeRev}
+                      company={settings}
+                    />
+                  </div>
+                  {showRefPanel && (
+                    <div className="w-full xl:w-[340px] shrink-0 space-y-4">
+                      <InternalReferencePanel
+                        documentId={id}
+                        items={internalRefImages}
+                        onItemsChange={(next) => {
+                          setInternalRefImages(next);
+                          setInternalRefDirty(true);
+                        }}
+                        onClose={() => setShowRefPanel(false)}
+                      />
+                      {(() => {
+                        const rowNotes = (activeRev?.categories || []).flatMap((c: any) =>
+                          (c.items || [])
+                            .filter((it: any) => it.notes && String(it.notes).trim())
+                            .map((it: any) => ({
+                              id: it.id,
+                              desc: it.description || c.name,
+                              note: String(it.notes).trim(),
+                            }))
+                        );
+                        if (rowNotes.length === 0) return null;
+                        return (
+                          <div className="no-print bg-white rounded-xl border border-slate-300 shadow-xs overflow-hidden">
+                            <div className="px-4 py-2.5 bg-[#f3f6f4] border-b border-slate-200 text-xs font-bold text-slate-800">
+                              โน้ต / เลขทดรายบรรทัด ({rowNotes.length})
+                            </div>
+                            <div className="p-3 space-y-2 max-h-[260px] overflow-y-auto text-xs">
+                              {rowNotes.map((rn: any, i: number) => (
+                                <div key={rn.id || i} className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                                  <div className="text-[11px] font-semibold text-slate-700 truncate">{rn.desc}</div>
+                                  <div className="text-[11px] text-slate-600 mt-0.5">{rn.note}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+                </div>
           </div>
         )}
 
@@ -1071,13 +1182,13 @@ export default function DocumentDetailPage() {
                 </p>
               </div>
 
-              {canEditDocument && <Link
+              <Link
                 href={`/documents/${id}/edit`}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 แก้ไขเพื่อรัน Revision ถัดไป
-              </Link>}
+              </Link>
             </div>
 
             <div className="space-y-4">
@@ -1099,9 +1210,9 @@ export default function DocumentDetailPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {showCosts && <span className="font-mono font-bold text-blue-900 text-sm">
+                      <span className="font-mono font-bold text-blue-900 text-sm">
                         ฿{rev.grandTotal?.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                      </span>}
+                      </span>
                       <button
                         onClick={() => {
                           setSelectedRevisionId(rev.id);
@@ -1113,7 +1224,6 @@ export default function DocumentDetailPage() {
                       </button>
                       <Link
                         href={`/documents/${id}/print?revId=${rev.id}`}
-                        target="_blank"
                         className="p-1.5 rounded bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-700 border border-slate-300"
                         title="พิมพ์ PDF ฉบับนี้"
                       >
@@ -1136,17 +1246,13 @@ export default function DocumentDetailPage() {
                         minute: '2-digit',
                       })}
                     </div>
-                    {showCosts && (
-                      <>
-                        <div>
-                          ส่วนลด:{' '}
-                          {rev.discountAmount > 0
-                            ? `฿${rev.discountAmount?.toLocaleString('th-TH')}`
-                            : 'ไม่มี'}
-                        </div>
-                        <div>VAT: {rev.vatRate}%</div>
-                      </>
-                    )}
+                    <div>
+                      ส่วนลด:{' '}
+                      {rev.discountAmount > 0
+                        ? `฿${rev.discountAmount?.toLocaleString('th-TH')}`
+                        : 'ไม่มี'}
+                    </div>
+                    <div>VAT: {rev.vatRate}%</div>
                   </div>
                 </div>
               ))}
@@ -1193,17 +1299,162 @@ export default function DocumentDetailPage() {
         )}
       </div>
 
-      {showDeleteModal && (
-        <DeleteDocumentModal
-          document={document}
-          showCosts={showCosts}
-          onClose={() => setShowDeleteModal(false)}
-          onDeleted={(message) => {
-            setShowDeleteModal(false);
-            alert(message);
-            router.push('/documents');
-          }}
-        />
+      {/* Return for Revision Modal */}
+      {showReturnModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-rose-700 font-bold text-sm">
+                <RotateCcw className="w-4 h-4" />
+                <span>ส่งกลับแก้ไขเอกสาร</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReturnModal(false)}
+                className="p-1 rounded text-slate-400 hover:text-slate-600 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleReturnDocument} className="space-y-4 text-xs">
+              <p className="text-slate-600">
+                ยืนยันส่งเอกสาร <strong className="text-slate-900">{document.documentNumber}</strong> กลับไปให้แก้ไข (สถานะจะเปลี่ยนเป็น <span className="inline-block px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-semibold">ส่งกลับแก้ไข</span>)
+              </p>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  หมายเหตุ / สิ่งที่ต้องแก้ไข <span className="text-slate-400 font-normal">(ไม่บังคับ)</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={returnReasonInput}
+                  onChange={(e) => setReturnReasonInput(e.target.value)}
+                  placeholder="เช่น แก้ราคารายการที่ 2, ปรับส่วนลด หรือเว้นว่างไว้ได้เลย..."
+                  className="w-full border border-slate-300 rounded-lg p-2.5 text-xs focus:ring-2 focus:ring-rose-500 focus:border-rose-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowReturnModal(false)}
+                  className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={statusUpdating}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold shadow-xs disabled:opacity-50 transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {statusUpdating ? 'กำลังดำเนินการ...' : 'ยืนยันส่งกลับแก้ไข'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 3-Step Delete Confirmation Modal (Only for unsent DRAFT / IN_PROGRESS documents) */}
+      {deleteConfirmStep > 0 && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-rose-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-rose-700 font-bold text-sm">
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                <span>ยืนยันการลบเอกสารร่าง (รอบที่ {deleteConfirmStep} / 3)</span>
+              </div>
+              <button
+                type="button"
+                disabled={deletingDoc}
+                onClick={() => setDeleteConfirmStep(0)}
+                className="p-1 rounded text-slate-400 hover:text-slate-600 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* 3-Step Progress Bar */}
+            <div className="grid grid-cols-3 gap-1.5">
+              {[1, 2, 3].map((step) => (
+                <div
+                  key={step}
+                  className={`h-1.5 rounded-full transition-colors ${
+                    deleteConfirmStep >= step ? 'bg-rose-600' : 'bg-slate-200'
+                  }`}
+                />
+              ))}
+            </div>
+
+            <div className="text-xs text-slate-700 space-y-2">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900">
+                <div className="font-bold">{document.documentNumber}</div>
+                <div className="text-rose-700 mt-0.5">{document.title}</div>
+              </div>
+
+              {deleteConfirmStep === 1 && (
+                <p className="leading-relaxed">
+                  <strong>ยืนยันรอบที่ 1/3:</strong> คุณต้องการลบเอกสารร่างฉบับนี้ใช่หรือไม่? หากลบแล้วข้อมูลทั้งหมดในเอกสารนี้จะหายไปถาวรและไม่สามารถกู้คืนได้
+                </p>
+              )}
+              {deleteConfirmStep === 2 && (
+                <p className="leading-relaxed text-rose-800">
+                  <strong>ยืนยันรอบที่ 2/3:</strong> กรุณาตรวจสอบให้แน่ใจอีกครั้งว่าเลือกเอกสาร <strong>{document.documentNumber}</strong> ถูกต้อง และไม่ต้องการใช้งานเอกสารนี้แล้วจริงๆ
+                </p>
+              )}
+              {deleteConfirmStep === 3 && (
+                <p className="leading-relaxed text-rose-900 font-semibold">
+                  <strong>ยืนยันรอบสุดท้าย (3/3):</strong> กดปุ่มสีแดงด้านล่างเพื่อยืนยันลบเอกสาร <strong>{document.documentNumber}</strong> ออกจากระบบถาวรทันที
+                </p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                disabled={deletingDoc}
+                onClick={() => setDeleteConfirmStep(0)}
+                className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition"
+              >
+                ยกเลิก
+              </button>
+
+              {deleteConfirmStep === 1 && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmStep(2)}
+                  className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold shadow-xs transition"
+                >
+                  ยืนยันรอบที่ 1/3 (ถัดไป)
+                </button>
+              )}
+
+              {deleteConfirmStep === 2 && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmStep(3)}
+                  className="px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold shadow-xs transition"
+                >
+                  ยืนยันรอบที่ 2/3 (แน่ใจ)
+                </button>
+              )}
+
+              {deleteConfirmStep === 3 && (
+                <button
+                  type="button"
+                  disabled={deletingDoc}
+                  onClick={handleConfirmFinalDelete}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-sm disabled:opacity-50 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {deletingDoc ? 'กำลังลบ...' : 'ยืนยันรอบที่ 3/3 — ลบถาวร'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

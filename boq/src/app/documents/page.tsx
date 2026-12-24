@@ -24,11 +24,11 @@ import {
   X,
   MapPin,
   Building2,
+  Trash2,
   Edit2,
 } from 'lucide-react';
 import { StatusBadge, RevisionBadge, DocTypeBadge } from '@/components/StatusBadge';
 import { HorizontalScrollTable } from '@/components/HorizontalScrollTable';
-import { canManageDocuments, canViewCosts, canViewCustomerDirectory } from '@/lib/roles';
 
 export default function DocumentsPage() {
   return (
@@ -121,13 +121,13 @@ function DocumentsPageContent() {
   };
 
   useEffect(() => {
-    if (user?.id) {
+    if (user) {
       loadMasterData();
     }
-  }, [user?.id]);
+  }, [user]);
 
-  const fetchDocuments = async () => {
-    setFetching(true);
+  const fetchDocuments = async (showLoading = true) => {
+    if (showLoading) setFetching(true);
     try {
       const params = new URLSearchParams();
       if (query) params.set('q', query);
@@ -137,7 +137,7 @@ function DocumentsPageContent() {
       if (selectedYear) params.set('year', selectedYear);
       if (selectedLocation) params.set('location', selectedLocation);
 
-      const res = await fetch(`/api/documents?${params.toString()}`);
+      const res = await fetch(`/api/documents?${params.toString()}`, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setDocuments(data.documents || []);
@@ -145,14 +145,30 @@ function DocumentsPageContent() {
     } catch (err) {
       console.error(err);
     } finally {
-      setFetching(false);
+      if (showLoading) setFetching(false);
     }
   };
 
   useEffect(() => {
     if (user) {
-      fetchDocuments();
+      fetchDocuments(true);
     }
+  }, [user, query, docType, status, selectedCustomerId, selectedYear, selectedLocation]);
+
+  // Auto-refresh list silently when user returns to this tab
+  useEffect(() => {
+    if (!user) return;
+    const handleFocusRefresh = () => {
+      if (typeof window !== 'undefined' && window.document.visibilityState === 'visible') {
+        fetchDocuments(false);
+      }
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    window.document.addEventListener('visibilitychange', handleFocusRefresh);
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      window.document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
   }, [user, query, docType, status, selectedCustomerId, selectedYear, selectedLocation]);
 
   const handleDuplicate = async (docId: string, docNumber: string) => {
@@ -165,6 +181,21 @@ function DocumentsPageContent() {
         router.push(`/documents/${data.document.id}`);
       } else {
         alert(data.error || 'เกิดข้อผิดพลาดในการทำสำเนา');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    }
+  };
+
+  const handleDeleteDocument = async (docId: string, docNumber: string) => {
+    if (!confirm(`คุณต้องการลบเอกสาร "${docNumber}" ใช่หรือไม่?\n(เมื่อลบแล้ว เลขที่เอกสารนี้จะถูกคืนเข้าระบบและนำมารันต่อเนื่องได้)`)) return;
+    try {
+      const res = await fetch(`/api/documents/${docId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        fetchDocuments();
+      } else {
+        alert(data.error || 'เกิดข้อผิดพลาดในการลบเอกสาร');
       }
     } catch {
       alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
@@ -232,7 +263,7 @@ function DocumentsPageContent() {
   const handleAddLocation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLocName.trim()) {
-      alert('กรุณากรอกชื่อลูกค้า');
+      alert('กรุณากรอกชื่อโรงพยาบาล / ลูกค้า');
       return;
     }
     setSavingLocation(true);
@@ -256,7 +287,7 @@ function DocumentsPageContent() {
         await loadMasterData();
         setSelectedLocation(addedName);
       } else {
-        alert(data.error || 'ไม่สามารถเพิ่มรายชื่อลูกค้าได้');
+        alert(data.error || 'ไม่สามารถเพิ่มรายชื่อโรงพยาบาลได้');
       }
     } catch {
       alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
@@ -270,7 +301,7 @@ function DocumentsPageContent() {
     const latestRev = (doc.revisions || [])[0] || {};
     return (
       <tr key={doc.id} className="hover:bg-slate-50 transition border-b border-slate-100">
-        <td className="px-4 py-5 font-mono font-bold text-blue-900 whitespace-nowrap">
+        <td className="p-3 font-mono font-bold text-blue-900 whitespace-nowrap">
           <Link href={`/documents/${doc.id}`} className="hover:underline hover:text-blue-600">
             {doc.documentNumber}
           </Link>
@@ -278,26 +309,25 @@ function DocumentsPageContent() {
             <div className="text-[10px] text-slate-400 font-sans font-normal">สำเนา</div>
           )}
         </td>
-        <td className="px-4 py-5">
-          <Link href={`/documents/${doc.id}`} className="font-bold text-slate-900 hover:text-blue-600 line-clamp-2">
+        <td className="p-3">
+          <Link href={`/documents/${doc.id}`} className="font-semibold text-slate-800 hover:text-blue-600 line-clamp-2">
             {doc.title}
           </Link>
         </td>
-        <td className="px-4 py-5 text-slate-700 truncate max-w-[150px]">
+        <td className="p-3 text-slate-700 truncate max-w-[150px]">
           {doc.customerName || doc.customer?.name || '-'}
         </td>
-        <td className="px-4 py-5 text-slate-600 truncate max-w-[150px]">
+        <td className="p-3 text-slate-600 truncate max-w-[150px]">
           {doc.workingLocation || doc.location?.name || '-'}
         </td>
-        <td className="px-4 py-5 text-center whitespace-nowrap">
+        <td className="p-3 text-center whitespace-nowrap">
           <Link
             href={`/documents/${doc.id}/print${latestRev?.id ? `?revId=${latestRev.id}` : ''}`}
-            target="_blank"
             title="คลิกเพื่อเปิดเอกสาร PDF เวอร์ชันล่าสุดโดยตรง"
             className="group inline-flex flex-col items-center hover:opacity-80 transition cursor-pointer"
           >
             <RevisionBadge code={doc.latestRevisionCode || 'Rev.00'} isLatest={true} />
-            <span className="text-xs text-blue-600 group-hover:underline flex items-center gap-0.5 mt-1 font-semibold">
+            <span className="text-[10px] text-blue-600 group-hover:underline flex items-center gap-0.5 mt-0.5 font-semibold">
               📄 เปิด PDF
             </span>
           </Link>
@@ -305,34 +335,43 @@ function DocumentsPageContent() {
             <div className="text-[10px] text-slate-400 mt-0.5">{doc.revisions.length} เวอร์ชัน</div>
           )}
         </td>
-        <td className="px-4 py-5 text-slate-700 whitespace-nowrap">{doc.createdBy?.name || '-'}</td>
-        <td className="px-4 py-5 text-slate-500 whitespace-nowrap">
+        <td className="p-3 text-slate-700 whitespace-nowrap">{doc.createdBy?.name || '-'}</td>
+        <td className="p-3 text-slate-500 whitespace-nowrap">
           {new Date(doc.updatedAt).toLocaleDateString('th-TH', {
             year: 'numeric',
             month: 'short',
             day: 'numeric',
           })}
         </td>
-        <td className="px-4 py-5 text-center whitespace-nowrap">
-          <StatusBadge status={doc.status} />
+        <td className="p-3 text-center whitespace-nowrap">
+          <div className="inline-flex flex-col items-center">
+            <StatusBadge status={doc.status} />
+            {doc.status === 'RETURNED' && doc.returnReason && (
+              <span
+                title={doc.returnReason}
+                className="text-[10px] text-rose-600 max-w-[155px] truncate mt-0.5"
+              >
+                {doc.returnReason}
+              </span>
+            )}
+          </div>
         </td>
-        <td className="px-4 py-5 whitespace-nowrap text-center">
+        <td className="p-3 whitespace-nowrap text-center">
           <div className="flex items-center justify-center gap-1.5">
             <Link
-              href={`/documents/${doc.id}/print`}
-              target="_blank"
-              title="เปิดดู PDF เต็มหน้า"
-              className="p-1.5 rounded hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 transition"
+              href={`/documents/${doc.id}`}
+              title="เปิดตรวจรายละเอียดเอกสาร"
+              className="p-1.5 rounded hover:bg-blue-50 text-slate-600 hover:text-blue-600 transition"
             >
               <Eye className="w-4 h-4" />
             </Link>
-            {canManageDocuments(user?.role || '') && <Link
+            <Link
               href={`/documents/${doc.id}/edit`}
               title="แก้ไขเอกสาร (ระบบจะรัน Revision ถัดไปให้อัตโนมัติ)"
               className="p-1.5 rounded hover:bg-blue-50 text-blue-600 hover:text-blue-700 transition"
             >
               <Edit2 className="w-4 h-4" />
-            </Link>}
+            </Link>
           </div>
         </td>
       </tr>
@@ -364,7 +403,7 @@ function DocumentsPageContent() {
   // Workflow Tab Filtering
   const filteredDocuments = documents.filter((doc) => {
     if (workflowTab === 'pending') {
-      return ['PENDING_REVIEW', 'DRAFT', 'IN_PROGRESS'].includes(doc.status);
+      return ['PENDING_REVIEW', 'DRAFT', 'IN_PROGRESS', 'RETURNED'].includes(doc.status);
     }
     if (workflowTab === 'approved') {
       return ['APPROVED', 'SENT', 'ACCEPTED'].includes(doc.status);
@@ -372,7 +411,7 @@ function DocumentsPageContent() {
     return true;
   });
 
-  const pendingCount = documents.filter((d) => ['PENDING_REVIEW', 'DRAFT', 'IN_PROGRESS'].includes(d.status)).length;
+  const pendingCount = documents.filter((d) => ['PENDING_REVIEW', 'DRAFT', 'IN_PROGRESS', 'RETURNED'].includes(d.status)).length;
   const approvedCount = documents.filter((d) => ['APPROVED', 'SENT', 'ACCEPTED'].includes(d.status)).length;
 
   const getGroupedData = () => {
@@ -380,7 +419,7 @@ function DocumentsPageContent() {
 
     const groups: Record<string, any[]> = {};
     filteredDocuments.forEach((doc) => {
-      const key = doc.customerName || doc.customer?.name || 'ไม่มีลูกค้าระบุ';
+      const key = doc.customerName || doc.customer?.name || 'ไม่มีโรงพยาบาล/ลูกค้าระบุ';
       if (!groups[key]) groups[key] = [];
       groups[key].push(doc);
     });
@@ -397,31 +436,31 @@ function DocumentsPageContent() {
       <Header
         title="ระบบศูนย์กลางเอกสาร Quotation & BOQ"
         subtitle="ค้นหา ตรวจสอบ ทำสำเนา จัดการ Revision และส่งออก PDF"
-        actions={canManageDocuments(user?.role || '') ? (
+        actions={
           <Link
             href="/documents/new?type=BOQ"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold shadow-xs transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition"
           >
             <Plus className="w-4 h-4" />
             สร้าง BOQ ใหม่
           </Link>
-        ) : undefined}
+        }
       />
 
-      <div className="p-6 space-y-5">
+      <div className="p-6 space-y-4">
         {/* Workflow Tabs */}
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
           <button
             type="button"
             onClick={() => handleSelectWorkflowTab('all')}
-            className={`flex items-center gap-2 px-6 py-3.5 text-sm md:text-base font-bold border-b-2 -mb-px transition ${
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs md:text-sm font-bold border-b-2 transition ${
               workflowTab === 'all'
-                ? 'border-blue-600 text-blue-700'
+                ? 'border-blue-600 text-blue-600'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <span>📋 เอกสารทั้งหมด</span>
-            <span className="inline-flex items-center justify-center min-w-[26px] h-[26px] px-1.5 rounded-full text-xs bg-slate-100 text-slate-700 font-bold">
+            <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-700 font-semibold">
               {documents.length}
             </span>
           </button>
@@ -429,7 +468,7 @@ function DocumentsPageContent() {
           <button
             type="button"
             onClick={() => handleSelectWorkflowTab('pending')}
-            className={`flex items-center gap-2 px-6 py-3.5 text-sm md:text-base font-bold border-b-2 -mb-px transition ${
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs md:text-sm font-bold border-b-2 transition ${
               workflowTab === 'pending'
                 ? 'border-amber-500 text-amber-700'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -437,10 +476,10 @@ function DocumentsPageContent() {
           >
             <span>⏳ รอการอนุมัติ (Pending)</span>
             <span
-              className={`inline-flex items-center justify-center min-w-[26px] h-[26px] px-1.5 rounded-full text-xs ${
+              className={`px-2 py-0.5 rounded-full text-[11px] ${
                 pendingCount > 0
                   ? 'bg-amber-100 text-amber-800 font-extrabold ring-1 ring-amber-300'
-                  : 'bg-slate-100 text-slate-500 font-bold'
+                  : 'bg-slate-100 text-slate-500 font-semibold'
               }`}
             >
               {pendingCount}
@@ -450,23 +489,23 @@ function DocumentsPageContent() {
           <button
             type="button"
             onClick={() => handleSelectWorkflowTab('approved')}
-            className={`flex items-center gap-2 px-6 py-3.5 text-sm md:text-base font-bold border-b-2 -mb-px transition ${
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs md:text-sm font-bold border-b-2 transition ${
               workflowTab === 'approved'
                 ? 'border-emerald-600 text-emerald-700'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             <span>✅ อนุมัติแล้ว (Approved / ฝ่ายบัญชี)</span>
-            <span className="inline-flex items-center justify-center min-w-[26px] h-[26px] px-1.5 rounded-full text-xs bg-emerald-100 text-emerald-800 font-bold">
+            <span className="px-2 py-0.5 rounded-full text-[11px] bg-emerald-100 text-emerald-800 font-semibold">
               {approvedCount}
             </span>
           </button>
         </div>
 
         {/* Filter controls */}
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-4">
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
               <Search className="w-4 h-4" />
             </div>
             <input
@@ -474,14 +513,14 @@ function DocumentsPageContent() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="ค้นหา: เลขที่เอกสาร, ชื่อโครงการ, ลูกค้า, หรือสถานที่ปฏิบัติงาน..."
-              className="w-full pl-11 pr-3 py-3 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-600 focus:outline-none"
+              className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs md:text-sm focus:ring-2 focus:ring-blue-600 focus:outline-none"
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5 text-sm">
-              <div className="flex items-center gap-1.5 text-slate-600 font-semibold shrink-0 pr-1">
-                <Filter className="w-4 h-4 text-slate-400" />
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <div className="flex items-center gap-1 text-slate-500 font-semibold shrink-0 pr-1 border-r border-slate-200">
+                <Filter className="w-3.5 h-3.5 text-slate-400" />
                 <span>ตัวกรอง:</span>
               </div>
 
@@ -490,7 +529,7 @@ function DocumentsPageContent() {
                 <select
                   value={selectedYear}
                   onChange={(e) => setSelectedYear(e.target.value)}
-                  className="border border-slate-300 rounded-lg pl-3 pr-2 py-2 min-w-[96px] text-sm bg-white text-slate-700 hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                  className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white text-slate-700 hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="">ทุกปี</option>
                   {docYears.map((y) => (
@@ -499,18 +538,18 @@ function DocumentsPageContent() {
                     </option>
                   ))}
                 </select>
-                {canManageDocuments(user?.role || '') && <button
+                <button
                   type="button"
                   onClick={() => setShowYearModal(true)}
                   title="เพิ่มปีใหม่"
-                  className="p-2 border border-slate-300 rounded-lg bg-white hover:bg-blue-50 hover:text-blue-600 hover:border-blue-400 text-slate-600 transition"
+                  className="p-1.5 border border-slate-300 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-400 text-slate-600 transition"
                 >
-                  <Plus className="w-4 h-4" />
-                </button>}
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
               </div>
 
-              {/* Customer Filter */}
-              {canViewCustomerDirectory(user?.role || '') && <div className="flex items-center gap-1">
+              {/* Location Filter with Quick Add & Link to /locations */}
+              <div className="flex items-center gap-1">
                 <select
                   value={selectedLocation}
                   onChange={(e) => {
@@ -518,7 +557,7 @@ function DocumentsPageContent() {
                     const matchedCust = customers.find((c) => c.name?.trim().toLowerCase() === e.target.value.trim().toLowerCase());
                     setSelectedCustomerId(matchedCust ? matchedCust.id : '');
                   }}
-                  className="border border-slate-300 rounded-lg pl-3 pr-2 py-2 text-sm bg-white text-slate-700 max-w-[200px] truncate hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                  className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white text-slate-700 max-w-[155px] truncate hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="">ทุกโรงพยาบาล / ลูกค้า</option>
                   {customers
@@ -534,26 +573,23 @@ function DocumentsPageContent() {
                 <button
                   type="button"
                   onClick={() => setShowLocationModal(true)}
-                  title="เพิ่มลูกค้าใหม่"
-                  className="p-2 border border-slate-300 rounded-lg bg-white hover:bg-blue-50 hover:text-blue-600 hover:border-blue-400 text-slate-600 transition"
+                  title="เพิ่มโรงพยาบาลใหม่"
+                  className="p-1.5 border border-slate-300 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-400 text-slate-600 transition"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-3.5 h-3.5" />
                 </button>
-              </div>}
+              </div>
 
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="border border-slate-300 rounded-lg pl-3 pr-2 py-2 min-w-[125px] text-sm bg-white text-slate-700 hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                className="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white text-slate-700 hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
                 <option value="">ทุกสถานะ</option>
-                <option value="DRAFT">ร่างเอกสาร</option>
                 <option value="IN_PROGRESS">กำลังจัดทำ</option>
-                <option value="PENDING_REVIEW">รอตรวจสอบ</option>
+                <option value="PENDING_REVIEW">รออนุมัติ</option>
+                <option value="RETURNED">ส่งกลับแก้ไข</option>
                 <option value="APPROVED">อนุมัติแล้ว</option>
-                <option value="SENT">ส่งลูกค้าแล้ว</option>
-                <option value="ACCEPTED">ลูกค้ารับราคา</option>
-                <option value="CANCELLED">ยกเลิก</option>
               </select>
 
               {(selectedYear || selectedLocation || selectedCustomerId || docType || status || query) && (
@@ -577,16 +613,16 @@ function DocumentsPageContent() {
             </div>
 
             {/* Group By selector */}
-            <div className="flex items-center gap-2 text-sm text-slate-600">
-              <Layers className="w-4 h-4 text-slate-400" />
+            <div className="flex items-center gap-2 text-xs text-slate-600">
+              <Layers className="w-3.5 h-3.5 text-slate-400" />
               <span>จัดกลุ่มตาม:</span>
               <select
                 value={groupBy}
                 onChange={(e) => setGroupBy(e.target.value as any)}
-                className="border border-slate-300 rounded-lg pl-3 pr-2 py-2 text-sm bg-white text-slate-700 font-semibold cursor-pointer hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white text-slate-700 font-medium cursor-pointer hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
                 <option value="none">ไม่จัดกลุ่ม (แสดงรายการทั้งหมด)</option>
-                <option value="customer">จัดกลุ่มตาม: ลูกค้า</option>
+                <option value="customer">จัดกลุ่มตาม: โรงพยาบาล / ลูกค้า</option>
               </select>
             </div>
           </div>
@@ -595,18 +631,18 @@ function DocumentsPageContent() {
         {/* Table view */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs">
           <HorizontalScrollTable>
-            <table className="w-full text-left text-sm border-collapse">
+            <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-white text-slate-700 font-bold border-b border-slate-200">
-                  <th className="px-4 py-4 whitespace-nowrap">เลขที่เอกสาร</th>
-                  <th className="px-4 py-4 min-w-[220px]">ชื่องาน</th>
-                  <th className="px-4 py-4 min-w-[170px]">ลูกค้า</th>
-                  <th className="px-4 py-4 min-w-[170px]">สถานที่</th>
-                  <th className="px-4 py-4 text-center whitespace-nowrap">Revision</th>
-                  <th className="px-4 py-4 whitespace-nowrap">ผู้จัดทำ</th>
-                  <th className="px-4 py-4 whitespace-nowrap">วันที่แก้ไข</th>
-                  <th className="px-4 py-4 text-center whitespace-nowrap">สถานะ</th>
-                  <th className="px-4 py-4 text-center whitespace-nowrap">การดำเนินการ</th>
+                <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <th className="p-3 whitespace-nowrap">เลขที่เอกสาร</th>
+                  <th className="p-3 min-w-[200px]">ชื่องาน</th>
+                  <th className="p-3 min-w-[150px]">ลูกค้า</th>
+                  <th className="p-3 min-w-[150px]">สถานที่</th>
+                  <th className="p-3 text-center whitespace-nowrap">Revision</th>
+                  <th className="p-3 whitespace-nowrap">ผู้จัดทำ</th>
+                  <th className="p-3 whitespace-nowrap">วันที่แก้ไข</th>
+                  <th className="p-3 text-center whitespace-nowrap">สถานะ</th>
+                  <th className="p-3 text-center whitespace-nowrap">การดำเนินการ</th>
                 </tr>
               </thead>
               <tbody>
@@ -729,7 +765,7 @@ function DocumentsPageContent() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 text-slate-900 font-bold">
                 <Building2 className="w-5 h-5 text-blue-600" />
-                <span>เพิ่มลูกค้าใหม่ (Add Customer)</span>
+                <span>เพิ่มโรงพยาบาล / ลูกค้าใหม่ (Add Hospital)</span>
               </div>
               <button
                 type="button"
@@ -743,12 +779,12 @@ function DocumentsPageContent() {
             <form onSubmit={handleAddLocation} className="space-y-3.5 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  ชื่อลูกค้า <span className="text-red-500">*</span>
+                  ชื่อโรงพยาบาล / ลูกค้า <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="เช่น คุณสมชาย ใจดี หรือ บริษัท ตัวอย่าง จำกัด"
+                  placeholder="เช่น โรงพยาบาลเพชรเวช หรือ บริษัท โรงพยาบาลกรุงเทพ จำกัด"
                   value={newLocName}
                   onChange={(e) => setNewLocName(e.target.value)}
                   className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-600 focus:outline-none"

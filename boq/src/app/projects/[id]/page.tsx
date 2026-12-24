@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { isAdminRole } from '@/lib/roles';
 import { Header } from '@/components/Header';
 import { StatusBadge, RevisionBadge } from '@/components/StatusBadge';
 import {
@@ -24,9 +25,7 @@ import {
   Pencil,
   Trash2,
   X,
-  Users,
 } from 'lucide-react';
-import { canDeleteProjects, canManageDocuments, canManageProjects, canViewCosts, ROLE_LABELS, type Role } from '@/lib/roles';
 
 export default function ProjectDetailPage() {
   const { id } = useParams() as { id: string };
@@ -50,62 +49,6 @@ export default function ProjectDetailPage() {
   const [customers, setCustomers] = useState<any[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deleting, setDeleting] = useState(false);
-
-  // Project Members Modal State (Admin & PM assign PE / Tech / Customer)
-  const [showMembersModal, setShowMembersModal] = useState(false);
-  const [availableUsers, setAvailableUsers] = useState<Array<{ id: string; username: string; name: string; role: string }>>([]);
-  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
-  const [loadingMembers, setLoadingMembers] = useState(false);
-  const [savingMembers, setSavingMembers] = useState(false);
-
-  const handleOpenMembersModal = async () => {
-    setShowMembersModal(true);
-    setLoadingMembers(true);
-    try {
-      const res = await fetch(`/api/projects/${id}/members`);
-      const data = await res.json();
-      if (res.ok) {
-        setAvailableUsers(data.users || []);
-        setSelectedMemberIds(data.memberIds || []);
-      } else {
-        alert(data.error || 'ไม่สามารถโหลดรายชื่อผู้ใช้งานได้');
-        setShowMembersModal(false);
-      }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการโหลดรายชื่อทีมงาน');
-      setShowMembersModal(false);
-    } finally {
-      setLoadingMembers(false);
-    }
-  };
-
-  const toggleMemberSelection = (uid: string) => {
-    setSelectedMemberIds((prev) =>
-      prev.includes(uid) ? prev.filter((item) => item !== uid) : [...prev, uid]
-    );
-  };
-
-  const handleSaveMembers = async () => {
-    setSavingMembers(true);
-    try {
-      const res = await fetch(`/api/projects/${id}/members`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ memberIds: selectedMemberIds }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setProject((prev: any) => (prev ? { ...prev, members: data.members || [] } : prev));
-        setShowMembersModal(false);
-      } else {
-        alert(data.error || 'ไม่สามารถบันทึกทีมงานโครงการได้');
-      }
-    } catch {
-      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
-    } finally {
-      setSavingMembers(false);
-    }
-  };
 
   const handleDeleteProject = async () => {
     if (!project) return;
@@ -202,7 +145,7 @@ export default function ProjectDetailPage() {
     }
   }, [user, loading, id, router]);
 
-  if (loading || fetching || !user || !project) {
+  if (loading || fetching || !project) {
     return (
       <div className="flex-1 flex items-center justify-center p-12 text-slate-400">
         <div className="text-center space-y-2">
@@ -214,10 +157,6 @@ export default function ProjectDetailPage() {
   }
 
   const documents = project.documents || [];
-  const canEditProject = canManageProjects(user.role);
-  const canDeleteProject = canDeleteProjects(user.role);
-  const canCreateDocument = canManageDocuments(user.role);
-  const showCosts = canViewCosts(user.role);
   const totalProjectValue = documents.reduce((sum: number, doc: any) => {
     const revTotal = doc.revisions?.[0]?.grandTotal || 0;
     return sum + Number(revTotal);
@@ -227,7 +166,7 @@ export default function ProjectDetailPage() {
     <div className="flex-1 flex flex-col pb-24 bg-slate-50/50 min-h-screen">
       <Header
         title={`โครงการ: ${project.name}`}
-        subtitle={`รหัสโครงการ: ${project.projectCode || '-'} • ลูกค้า: ${project.customer?.name || '-'}`}
+        subtitle={`รหัสโครงการ: ${project.projectCode || '-'} • โรงพยาบาล: ${project.customer?.name || '-'}`}
         actions={
           <div className="flex items-center gap-2">
             <Link
@@ -237,15 +176,15 @@ export default function ProjectDetailPage() {
               <ArrowLeft className="w-3.5 h-3.5" />
               กลับหน้ารวมโครงการ
             </Link>
-            {canEditProject && <button
+            <button
               type="button"
               onClick={handleOpenEdit}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition"
             >
               <Pencil className="w-3.5 h-3.5 text-slate-500" />
               แก้ไขข้อมูลโครงการ
-            </button>}
-            {canDeleteProject && (
+            </button>
+            {isAdminRole(user?.role) && (
               <button
                 type="button"
                 onClick={handleDeleteProject}
@@ -257,13 +196,13 @@ export default function ProjectDetailPage() {
                 {deleting ? 'กำลังลบ...' : 'ลบโครงการ'}
               </button>
             )}
-            {canCreateDocument && <Link
+            <Link
               href={`/documents/new?projectId=${project.id}&type=BOQ`}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm transition"
             >
               <Plus className="w-4 h-4" />
               สร้าง BOQ ในโครงการนี้
-            </Link>}
+            </Link>
           </div>
         }
       />
@@ -286,14 +225,14 @@ export default function ProjectDetailPage() {
               <span className="text-xs text-slate-500 font-medium">
                 สร้างเมื่อ: {new Date(project.createdAt).toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' })}
               </span>
-              {canEditProject && <button
+              <button
                 type="button"
                 onClick={handleOpenEdit}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition"
               >
                 <Pencil className="w-3 h-3" />
                 แก้ไข
-              </button>}
+              </button>
             </div>
           </div>
 
@@ -310,7 +249,7 @@ export default function ProjectDetailPage() {
             <div className="flex items-start gap-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
               <Building className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
               <div>
-                <span className="text-slate-500 block text-[11px] font-medium">ลูกค้า:</span>
+                <span className="text-slate-500 block text-[11px] font-medium">โรงพยาบาล / ลูกค้า:</span>
                 <span className="font-bold text-slate-900 text-sm block mt-0.5">{project.customer?.name || 'ไม่ระบุลูกค้า'}</span>
                 {project.customer?.taxId && (
                   <span className="text-slate-500 block text-[11px] mt-0.5">เลขผู้เสียภาษี: {project.customer.taxId}</span>
@@ -340,25 +279,23 @@ export default function ProjectDetailPage() {
         </div>
 
         {/* Project KPI Cards */}
-        <div className={`grid grid-cols-1 ${showCosts ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-4`}>
-          {showCosts && (
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
-              <div>
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  มูลค่างานรวมในโครงการ
-                </p>
-                <p className="text-2xl font-bold text-slate-900 mt-1 font-mono">
-                  ฿{totalProjectValue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
-                <p className="text-[11px] text-emerald-600 font-medium mt-0.5">
-                  คำนวณจากเอกสาร BOQ ทุกฉบับ
-                </p>
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <DollarSign className="w-6 h-6" />
-              </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                มูลค่างานรวมในโครงการ
+              </p>
+              <p className="text-2xl font-bold text-slate-900 mt-1 font-mono">
+                ฿{totalProjectValue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px] text-emerald-600 font-medium mt-0.5">
+                คำนวณจากเอกสาร BOQ ทุกฉบับ
+              </p>
             </div>
-          )}
+            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <DollarSign className="w-6 h-6" />
+            </div>
+          </div>
 
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
             <div>
@@ -417,7 +354,7 @@ export default function ProjectDetailPage() {
                   <th className="p-3 whitespace-nowrap">เลขที่เอกสาร</th>
                   <th className="p-3 min-w-[220px]">ชื่องาน / รายละเอียดงวดงาน</th>
                   <th className="p-3 text-center whitespace-nowrap">Revision</th>
-                  {showCosts && <th className="p-3 text-right whitespace-nowrap">ยอดรวมสุทธิ</th>}
+                  <th className="p-3 text-right whitespace-nowrap">ยอดรวมสุทธิ</th>
                   <th className="p-3 whitespace-nowrap">ผู้จัดทำ</th>
                   <th className="p-3 whitespace-nowrap">วันที่เอกสาร</th>
                   <th className="p-3 text-center whitespace-nowrap">สถานะ</th>
@@ -427,18 +364,18 @@ export default function ProjectDetailPage() {
               <tbody className="divide-y divide-slate-100">
                 {documents.length === 0 ? (
                   <tr>
-                    <td colSpan={showCosts ? 8 : 7} className="p-12 text-center text-slate-400">
+                    <td colSpan={8} className="p-12 text-center text-slate-400">
                       <div className="max-w-xs mx-auto space-y-3">
                         <FileText className="w-10 h-10 text-slate-300 mx-auto" />
                         <p className="font-semibold text-slate-600">ยังไม่มีเอกสาร BOQ ในโครงการนี้</p>
                         <p className="text-[11px] text-slate-400">คุณสามารถเริ่มต้นสร้างใบ BOQ ฉบับแรกสำหรับโครงการนี้ได้ทันที</p>
-                        {canCreateDocument && <Link
+                        <Link
                           href={`/documents/new?projectId=${project.id}&type=BOQ`}
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs"
                         >
                           <Plus className="w-4 h-4" />
                           สร้าง BOQ แรกสำหรับโครงการนี้
-                        </Link>}
+                        </Link>
                       </div>
                     </td>
                   </tr>
@@ -465,9 +402,9 @@ export default function ProjectDetailPage() {
                         <td className="p-3 text-center whitespace-nowrap">
                           <RevisionBadge code={doc.latestRevisionCode || rev?.revisionCode || 'Rev.00'} isLatest={true} />
                         </td>
-                        {showCosts && <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                        <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                           ฿{Number(rev?.grandTotal || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                        </td>}
+                        </td>
                         <td className="p-3 text-slate-700 whitespace-nowrap">{doc.createdBy?.name || '-'}</td>
                         <td className="p-3 text-slate-500 whitespace-nowrap">
                           {new Date(rev?.documentDate || doc.createdAt).toLocaleDateString('th-TH', {
@@ -490,7 +427,6 @@ export default function ProjectDetailPage() {
                             </Link>
                             <Link
                               href={`/documents/${doc.id}/print`}
-                              target="_blank"
                               title="พิมพ์ / ดู PDF"
                               className="p-1.5 rounded hover:bg-emerald-50 text-slate-600 hover:text-emerald-600"
                             >
@@ -573,14 +509,14 @@ export default function ProjectDetailPage() {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  ลูกค้า
+                  โรงพยาบาล / ลูกค้า
                 </label>
                 <select
                   value={editForm.customerId}
                   onChange={(e) => setEditForm({ ...editForm, customerId: e.target.value })}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white text-slate-800 font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 >
-                  <option value="">-- ไม่ระบุลูกค้า --</option>
+                  <option value="">-- ไม่ระบุโรงพยาบาล / ลูกค้า --</option>
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -591,7 +527,7 @@ export default function ProjectDetailPage() {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  สถานที่ปฏิบัติงาน (จุดทำงานภายในลูกค้า)
+                  สถานที่ปฏิบัติงาน (จุดทำงานภายในโรงพยาบาล)
                 </label>
                 <input
                   type="text"
@@ -611,7 +547,7 @@ export default function ProjectDetailPage() {
                     type="text"
                     value={editForm.coordinatorName}
                     onChange={(e) => setEditForm({ ...editForm, coordinatorName: e.target.value })}
-                    placeholder="เช่น เจ้าของโครงการ / ผู้ประสานงาน"
+                    placeholder="เช่น ผู้จัดการฝ่ายวิศวกรรม"
                     className="w-full border border-slate-300 rounded-lg px-3 py-2 text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -646,84 +582,6 @@ export default function ProjectDetailPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* Project Members Modal */}
-      {showMembersModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 border border-slate-200 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-indigo-600" />
-                  กำหนดทีมงานที่เข้าถึงโครงการ
-                </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  เลือก PE, Tech หรือ Customer ที่ได้รับมอบหมายให้เห็นโครงการนี้
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowMembersModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
-              {loadingMembers ? (
-                <div className="p-8 text-center text-xs text-slate-400">กำลังโหลดรายชื่อ...</div>
-              ) : availableUsers.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-400">ไม่พบบัญชีผู้ใช้ในระบบ</div>
-              ) : (
-                availableUsers.map((u) => {
-                  const checked = selectedMemberIds.includes(u.id);
-                  return (
-                    <label
-                      key={u.id}
-                      className={`flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer hover:bg-slate-50 transition ${checked ? 'bg-indigo-50/50' : ''}`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleMemberSelection(u.id)}
-                          className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                        />
-                        <div>
-                          <div className="text-xs font-bold text-slate-900">{u.name}</div>
-                          <div className="text-[11px] text-slate-500 font-mono">@{u.username}</div>
-                        </div>
-                      </div>
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                        {ROLE_LABELS[u.role as Role] || u.role}
-                      </span>
-                    </label>
-                  );
-                })
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setShowMembersModal(false)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveMembers}
-                disabled={savingMembers || loadingMembers}
-                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs disabled:opacity-50 transition"
-              >
-                {savingMembers ? 'กำลังบันทึก...' : 'บันทึกรายชื่อผู้เข้าถึง'}
-              </button>
-            </div>
           </div>
         </div>
       )}

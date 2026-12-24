@@ -1,13 +1,10 @@
 import { ExcelBoqRow, createEmptyExcelRow } from '@/components/ExcelBoqGrid';
-import {
-  parseBoqRowStyle,
-  serializeBoqRowStyle,
-  type BoqRowStyle,
-} from '@/lib/boqStyleUtils';
+import { RowCellStyles, cleanRowCellStyles } from '@/lib/cellStyles';
 
 export interface MappedBoqItem {
   id?: string;
   itemNo: number;
+  itemCode?: string | null;
   description: string;
   specification: string;
   unit: string;
@@ -19,13 +16,14 @@ export interface MappedBoqItem {
   unitPrice: number;
   amount: number;
   notes: string;
-  styleJson?: string | null;
+  cellStyles?: RowCellStyles;
 }
 
 export interface MappedCategory {
+  itemCode?: string | null;
   name: string;
-  styleJson?: string | null;
   items: MappedBoqItem[];
+  cellStyles?: RowCellStyles;
 }
 
 function parseNum(val: unknown): number {
@@ -41,44 +39,20 @@ function stripNumberPrefix(text: string): string {
 export function formatSubItemWithDash(text: string): string {
   const trimmed = (text || '').trim();
   if (!trimmed || trimmed === '-') return '';
-  if (trimmed.startsWith('-')) {
-    // Normalize "-foo" -> "- foo" while preserving existing "- foo" or multiline text
-    const rest = trimmed.slice(1).replace(/^[ \t]+/, '');
-    return rest ? `- ${rest}` : '';
-  }
-  if (trimmed.startsWith('•')) return trimmed;
-  return `- ${trimmed}`;
+  const cleaned = trimmed.replace(/^[\s\-•]+/, '').trim();
+  return cleaned ? `- ${cleaned}` : '';
 }
 
 export function stripSubItemDash(text: string): string {
-  return (text || '').replace(/^\s*[-•]\s*/, '').trim();
-}
-
-function serializeRowStyleFromExcelRow(row: ExcelBoqRow): string | null {
-  return serializeBoqRowStyle({
-    rowBg: row.rowBg,
-    rowText: row.rowText,
-    rowKind: row.rowType === 'subitem' ? 'subitem' : undefined,
-    cellStyles: row.cellStyles,
-  });
-}
-
-function rowStyleFieldsFromJson(raw?: string | null): Pick<ExcelBoqRow, 'rowBg' | 'rowText' | 'cellStyles'> {
-  const parsed: BoqRowStyle = parseBoqRowStyle(raw);
-  const out: Pick<ExcelBoqRow, 'rowBg' | 'rowText' | 'cellStyles'> = {};
-  if (parsed.rowBg) out.rowBg = parsed.rowBg;
-  if (parsed.rowText) out.rowText = parsed.rowText;
-  if (parsed.cellStyles && Object.keys(parsed.cellStyles).length > 0) {
-    out.cellStyles = parsed.cellStyles;
-  }
-  return out;
+  return (text || '').replace(/^[\s\-•]+/, '').trim();
 }
 
 function buildBoqItem(
   itemNo: number,
   description: string,
   row: ExcelBoqRow,
-  defaultQty = 1
+  defaultQty = 0,
+  itemCode?: string
 ): MappedBoqItem {
   const q = row.quantity.trim() !== '' ? parseNum(row.quantity) : defaultQty;
   const m = parseNum(row.materialPrice);
@@ -88,11 +62,14 @@ function buildBoqItem(
   const unitPrice = Math.round((m + l) * 100) / 100;
   const amount = Math.round((mAmt + lAmt) * 100) / 100;
 
+  const cleanedStyles = cleanRowCellStyles(row.cellStyles);
+
   return {
     itemNo,
+    itemCode: itemCode !== undefined ? itemCode : (row.itemCode ?? '').trim(),
     description,
     specification: '',
-    unit: row.unit.trim() || 'JOB',
+    unit: row.unit.trim(),
     quantity: q,
     materialPrice: m,
     materialAmount: mAmt,
@@ -101,7 +78,7 @@ function buildBoqItem(
     unitPrice,
     amount,
     notes: (row.notes || '').trim(),
-    styleJson: serializeRowStyleFromExcelRow(row),
+    ...(cleanedStyles ? { cellStyles: cleanedStyles } : {}),
   };
 }
 
@@ -120,10 +97,12 @@ export function excelRowsToCategories(rows: ExcelBoqRow[]): MappedCategory[] {
   if (nonEmptyRows.length === 0) {
     return [
       {
+        itemCode: '1',
         name: 'หมวดงานที่ 1',
         items: [
           {
             itemNo: 1,
+            itemCode: '',
             description: '',
             specification: '',
             unit: 'JOB',
@@ -159,36 +138,53 @@ export function excelRowsToCategories(rows: ExcelBoqRow[]): MappedCategory[] {
     const catName = g.catRow
       ? stripSubItemDash(g.catRow.description) || `หมวดงานที่ ${gIdx + 1}`
       : 'รายการงานและอุปกรณ์';
-    const catStyleJson = g.catRow ? serializeRowStyleFromExcelRow(g.catRow) : null;
+    const catCode = g.catRow ? (g.catRow.itemCode ?? '').trim() : '';
+
+    const hasCatValues = Boolean(
+      g.catRow &&
+        (parseNum(g.catRow.materialPrice) > 0 ||
+          parseNum(g.catRow.laborPrice) > 0 ||
+          g.catRow.unit.trim() !== '' ||
+          g.catRow.quantity.trim() !== '')
+    );
+
+    const catStyles = g.catRow ? cleanRowCellStyles(g.catRow.cellStyles) : undefined;
 
     if (g.subItems.length === 0 && g.catRow) {
+      if (!hasCatValues) {
+        return {
+          itemCode: catCode,
+          name: catName,
+          items: [],
+          ...(catStyles ? { cellStyles: catStyles } : {}),
+        };
+      }
       return {
+        itemCode: catCode,
         name: catName,
-        styleJson: catStyleJson,
-        items: [buildBoqItem(1, catName, g.catRow, 1)],
+        items: [buildBoqItem(1, catName, g.catRow, 0, catCode)],
+        ...(catStyles ? { cellStyles: catStyles } : {}),
       };
     }
 
     const items: MappedBoqItem[] = [];
-    if (
-      g.catRow &&
-      (parseNum(g.catRow.materialPrice) > 0 || parseNum(g.catRow.laborPrice) > 0)
-    ) {
-      items.push(buildBoqItem(1, catName, g.catRow, 1));
+    if (g.catRow && hasCatValues) {
+      items.push(buildBoqItem(1, catName, g.catRow, 0, catCode));
     }
 
     g.subItems.forEach((sub) => {
-      const descText =
-        sub.rowType === 'subitem'
-          ? stripSubItemDash(sub.description) || sub.description.trim()
-          : formatSubItemWithDash(sub.description) || sub.description.trim();
-      items.push(buildBoqItem(items.length + 1, descText, sub, 1));
+      const subCode = (sub.itemCode ?? '').trim();
+      const formattedDesc = subCode
+        ? stripSubItemDash(sub.description) || sub.description.trim()
+        : formatSubItemWithDash(sub.description) || sub.description.trim();
+      items.push(buildBoqItem(items.length + 1, formattedDesc, sub, 0, subCode));
     });
 
     return {
+      itemCode: catCode,
       name: catName,
-      styleJson: catStyleJson,
       items,
+      ...(catStyles ? { cellStyles: catStyles } : {}),
     };
   });
 }
@@ -198,22 +194,36 @@ export function excelRowsToCategories(rows: ExcelBoqRow[]): MappedCategory[] {
  * for editing inside ExcelBoqGrid.
  */
 export function categoriesToExcelRows(
-  categories: { name: string; styleJson?: string | null; items: Partial<MappedBoqItem>[] }[]
+  categories: {
+    itemCode?: string | null;
+    name: string;
+    cellStyles?: RowCellStyles;
+    items: Partial<MappedBoqItem>[];
+  }[]
 ): ExcelBoqRow[] {
   if (!categories || categories.length === 0) {
-    return [createEmptyExcelRow('category'), createEmptyExcelRow('item')];
+    return [createEmptyExcelRow('category', '1'), createEmptyExcelRow('item', '')];
   }
 
   const rows: ExcelBoqRow[] = [];
   let uid = 0;
+  let legacyCatCounter = 0;
   const nextId = () => `mapped_${Date.now()}_${++uid}`;
 
   for (const cat of categories) {
     const items = cat.items || [];
     const catTitle = (cat.name || '').trim();
+    const catCode =
+      cat.itemCode !== undefined && cat.itemCode !== null
+        ? cat.itemCode
+        : String(++legacyCatCounter);
+
+    const firstItemCode = (items[0]?.itemCode ?? '').trim();
+    const firstHasDistinctSubCode = Boolean(firstItemCode) && firstItemCode !== catCode.trim();
 
     const isSingleItemCategory =
       items.length === 1 &&
+      !firstHasDistinctSubCode &&
       (!items[0].description?.trim() ||
         items[0].description.trim() === catTitle ||
         stripNumberPrefix(catTitle) === stripNumberPrefix(items[0].description));
@@ -224,35 +234,42 @@ export function categoriesToExcelRows(
         .filter(Boolean)
         .join('\n');
 
+      const mergedStyles = cleanRowCellStyles(it.cellStyles) || cleanRowCellStyles(cat.cellStyles);
+
       rows.push({
         id: nextId(),
         rowType: 'category',
+        itemCode: catCode,
         description: fullDesc,
         unit: it.unit || '',
         quantity: it.quantity ? String(it.quantity) : '',
         materialPrice: it.materialPrice ? String(it.materialPrice) : '',
         laborPrice: it.laborPrice ? String(it.laborPrice) : '',
         notes: it.notes || '',
-        ...rowStyleFieldsFromJson(cat.styleJson || it.styleJson),
+        ...(mergedStyles ? { cellStyles: mergedStyles } : {}),
       });
     } else {
       const firstIsSelfHeader =
         items.length > 0 &&
+        !firstHasDistinctSubCode &&
         Boolean(catTitle) &&
         items[0].description?.trim() === catTitle;
 
       const headerIt = firstIsSelfHeader ? items[0] : null;
+      const headerStyles =
+        cleanRowCellStyles(headerIt?.cellStyles) || cleanRowCellStyles(cat.cellStyles);
 
       rows.push({
         id: nextId(),
         rowType: 'category',
+        itemCode: catCode,
         description: catTitle,
         unit: headerIt?.unit || '',
         quantity: headerIt?.quantity ? String(headerIt.quantity) : '',
         materialPrice: headerIt?.materialPrice ? String(headerIt.materialPrice) : '',
         laborPrice: headerIt?.laborPrice ? String(headerIt.laborPrice) : '',
         notes: headerIt?.notes || '',
-        ...rowStyleFieldsFromJson(cat.styleJson || headerIt?.styleJson),
+        ...(headerStyles ? { cellStyles: headerStyles } : {}),
       });
 
       const subItemsList = firstIsSelfHeader ? items.slice(1) : items;
@@ -260,20 +277,20 @@ export function categoriesToExcelRows(
         const fullDesc = [it.description?.trim() || '', it.specification?.trim() || '']
           .filter(Boolean)
           .join('\n');
-        const isSubItem = parseBoqRowStyle(it.styleJson).rowKind === 'subitem';
+        const subCode = (it.itemCode ?? '').trim();
+        const subStyles = cleanRowCellStyles(it.cellStyles);
 
         rows.push({
           id: nextId(),
-          rowType: isSubItem ? 'subitem' : 'item',
-          description: isSubItem
-            ? stripSubItemDash(fullDesc)
-            : formatSubItemWithDash(fullDesc) || '- ',
-          unit: it.unit || 'JOB',
-          quantity: it.quantity ? String(it.quantity) : '1',
+          rowType: 'item',
+          itemCode: subCode,
+          description: subCode ? stripSubItemDash(fullDesc) || fullDesc : formatSubItemWithDash(fullDesc) || '- ',
+          unit: it.unit || '',
+          quantity: it.quantity ? String(it.quantity) : '',
           materialPrice: it.materialPrice ? String(it.materialPrice) : '',
           laborPrice: it.laborPrice ? String(it.laborPrice) : '',
           notes: it.notes || '',
-          ...rowStyleFieldsFromJson(it.styleJson),
+          ...(subStyles ? { cellStyles: subStyles } : {}),
         });
       }
     }
@@ -281,5 +298,5 @@ export function categoriesToExcelRows(
 
   return rows.length > 0
     ? rows
-    : [createEmptyExcelRow('category'), createEmptyExcelRow('item')];
+    : [createEmptyExcelRow('category', '1'), createEmptyExcelRow('item', '')];
 }

@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
-import { canViewCosts } from '@/lib/roles';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(
   request: Request,
@@ -15,13 +15,6 @@ export async function GET(
     }
 
     const { id } = params;
-    const document = await prisma.document.findFirst({
-      where: { id, ...documentAccessWhere(currentUser) },
-      select: { id: true },
-    });
-    if (!document) {
-      return NextResponse.json({ error: 'ไม่พบเอกสารนี้ในระบบ' }, { status: 404 });
-    }
     const { searchParams } = new URL(request.url);
     let revAId = searchParams.get('revA');
     let revBId = searchParams.get('revB');
@@ -71,11 +64,6 @@ export async function GET(
     if (!revisionA || !revisionB) {
       return NextResponse.json({ error: 'ไม่พบข้อมูล Revision ที่ระบุ' }, { status: 404 });
     }
-    if (revisionA.documentId !== id || revisionB.documentId !== id) {
-      return NextResponse.json({ error: 'Revision ที่ระบุต้องเป็นของเอกสารเดียวกัน' }, { status: 400 });
-    }
-
-    const showCosts = canViewCosts(currentUser.role);
 
     // Flatten items for both
     const itemsA = revisionA.categories.flatMap((cat) =>
@@ -105,7 +93,7 @@ export async function GET(
       if (match) {
         matchedB.add(match.id);
         const qtyChanged = a.quantity !== match.quantity;
-        const priceChanged = showCosts && a.unitPrice !== match.unitPrice;
+        const priceChanged = a.unitPrice !== match.unitPrice;
         const specChanged = a.specification !== match.specification;
         const unitChanged = a.unit !== match.unit;
         const isModified = qtyChanged || priceChanged || specChanged || unitChanged;
@@ -116,7 +104,7 @@ export async function GET(
           description: a.description,
           itemA: a,
           itemB: match,
-          ...(showCosts ? { deltaAmount: match.amount - a.amount } : {}),
+          deltaAmount: match.amount - a.amount,
           changes: {
             quantity: qtyChanged ? { from: a.quantity, to: match.quantity } : null,
             unitPrice: priceChanged ? { from: a.unitPrice, to: match.unitPrice } : null,
@@ -131,7 +119,7 @@ export async function GET(
           description: a.description,
           itemA: a,
           itemB: null,
-          ...(showCosts ? { deltaAmount: -a.amount } : {}),
+          deltaAmount: -a.amount,
         });
       }
     });
@@ -145,32 +133,28 @@ export async function GET(
           description: b.description,
           itemA: null,
           itemB: b,
-          ...(showCosts ? { deltaAmount: b.amount } : {}),
+          deltaAmount: b.amount,
         });
       }
     });
 
-    // Totals comparison (omit monetary summaries and deltas when !showCosts)
-    const summary: Record<string, unknown> = {
-      ...(showCosts
-        ? {
-            subtotalA: revisionA.subtotal,
-            subtotalB: revisionB.subtotal,
-            subtotalDiff: revisionB.subtotal - revisionA.subtotal,
+    // Totals comparison
+    const summary = {
+      subtotalA: revisionA.subtotal,
+      subtotalB: revisionB.subtotal,
+      subtotalDiff: revisionB.subtotal - revisionA.subtotal,
 
-            discountA: revisionA.discountAmount,
-            discountB: revisionB.discountAmount,
-            discountDiff: revisionB.discountAmount - revisionA.discountAmount,
+      discountA: revisionA.discountAmount,
+      discountB: revisionB.discountAmount,
+      discountDiff: revisionB.discountAmount - revisionA.discountAmount,
 
-            vatA: revisionA.vatAmount,
-            vatB: revisionB.vatAmount,
-            vatDiff: revisionB.vatAmount - revisionA.vatAmount,
+      vatA: revisionA.vatAmount,
+      vatB: revisionB.vatAmount,
+      vatDiff: revisionB.vatAmount - revisionA.vatAmount,
 
-            grandTotalA: revisionA.grandTotal,
-            grandTotalB: revisionB.grandTotal,
-            grandTotalDiff: revisionB.grandTotal - revisionA.grandTotal,
-          }
-        : {}),
+      grandTotalA: revisionA.grandTotal,
+      grandTotalB: revisionB.grandTotal,
+      grandTotalDiff: revisionB.grandTotal - revisionA.grandTotal,
 
       termsA: revisionA.paymentTerms,
       termsB: revisionB.paymentTerms,
@@ -185,7 +169,7 @@ export async function GET(
       warrantyChanged: revisionA.warrantyDuration !== revisionB.warrantyDuration,
     };
 
-    return NextResponse.json(redactFinancialData({
+    return NextResponse.json({
       revisionA: {
         id: revisionA.id,
         code: revisionA.revisionCode,
@@ -202,7 +186,7 @@ export async function GET(
       },
       summary,
       itemDiffs,
-    }, currentUser.role));
+    });
   } catch (error) {
     console.error('Compare revisions error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการเปรียบเทียบ Revision' }, { status: 500 });

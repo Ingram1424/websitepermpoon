@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getCurrentUser, hashPassword, comparePassword, encryptStoredPassword } from '@/lib/auth';
+import { getCurrentUser, hashPassword, comparePassword, encryptStoredPassword, decryptStoredPassword } from '@/lib/auth';
 import { validatePassword } from '@/lib/security';
-import { canManageCompanySettings, canManageUsers, isAdminRole, isRole } from '@/lib/roles';
+import { isAdminRole, normalizeRole, VALID_ROLES } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,11 +13,8 @@ export async function GET() {
       return NextResponse.json({ error: 'กรุณาเข้าสู่ระบบก่อนใช้งาน' }, { status: 401 });
     }
 
-    if (!canManageUsers(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่จัดการผู้ใช้ได้' }, { status: 403 });
-    }
+    const isAdmin = isAdminRole(currentUser.role);
 
-    const isAdmin = canManageCompanySettings(currentUser.role);
     const rawUsers = await prisma.user.findMany({
       orderBy: { createdAt: 'desc' },
       select: {
@@ -26,18 +23,16 @@ export async function GET() {
         email: true,
         name: true,
         role: true,
-        customerId: true,
-        customer: { select: { id: true, name: true } },
         isActive: true,
-        encryptedPassword: true,
         createdAt: true,
+        encryptedPassword: isAdmin,
         _count: { select: { createdDocuments: true } },
       },
     });
 
-    const users = rawUsers.map(({ encryptedPassword, ...rest }) => ({
-      ...rest,
-      hasStoredPassword: isAdmin && Boolean(encryptedPassword),
+    const users = rawUsers.map(({ encryptedPassword, ...u }: any) => ({
+      ...u,
+      ...(isAdmin ? { password: decryptStoredPassword(encryptedPassword) } : {}),
     }));
 
     return NextResponse.json({ users });
@@ -50,53 +45,50 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const currentUser = await getCurrentUser();
-    if (!currentUser || !canManageUsers(currentUser.role)) {
+    if (!currentUser || !isAdminRole(currentUser.role)) {
       return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถเพิ่มผู้ใช้ได้' }, { status: 403 });
     }
 
     const body = await request.json();
-    const { username, password, email, name, role = 'staff', customerId } = body;
+    const { username, password, email, name, role = 'staff' } = body;
 
-    if (typeof username !== 'string' || !username.trim() ||
-        typeof password !== 'string' || !password ||
-        typeof name !== 'string' || !name.trim() ||
-        typeof email !== 'string' || !email.trim()) {
+    if (!username || !password || !name) {
       return NextResponse.json({ error: 'กรุณากรอกข้อมูลผู้ใช้ให้ครบถ้วน' }, { status: 400 });
     }
-    if (!isRole(role)) {
-      return NextResponse.json({ error: 'กรุณาเลือกบทบาทผู้ใช้ที่ถูกต้อง' }, { status: 400 });
-    }
-    if (isAdminRole(role) && !canManageCompanySettings(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถสร้างบัญชี Admin ได้' }, { status: 403 });
-    }
-    const cleanCustomerId = null;
-    void customerId;
     const pwError = validatePassword(password);
     if (pwError) {
       return NextResponse.json({ error: pwError }, { status: 400 });
     }
 
+    const cleanUsername = String(username).trim().replace(/^@/, '');
+    const cleanEmail = email && String(email).trim() ? String(email).trim() : null;
+
     const existing = await prisma.user.findFirst({
       where: {
-        OR: [{ username: username.trim() }, { email: email.trim() }],
+        OR: cleanEmail
+          ? [{ username: cleanUsername }, { email: cleanEmail }]
+          : [{ username: cleanUsername }],
       },
     });
 
     if (existing) {
-      return NextResponse.json({ error: 'ชื่อผู้ใช้หรืออีเมลนี้มีอยู่ในระบบแล้ว' }, { status: 400 });
+      return NextResponse.json(
+        { error: existing.username === cleanUsername ? 'ชื่อผู้ใช้ (Username) นี้มีอยู่ในระบบแล้ว' : 'อีเมลนี้มีอยู่ในระบบแล้ว' },
+        { status: 400 }
+      );
     }
 
-    const passwordHash = await hashPassword(password);
-    const encryptedPassword = encryptStoredPassword(password);
+    const cleanPassword = String(password).trim();
+    const passwordHash = await hashPassword(cleanPassword);
+    const encryptedPassword = encryptStoredPassword(cleanPassword);
     const user = await prisma.user.create({
       data: {
-        username: username.trim(),
-        email: email.trim(),
+        username: cleanUsername,
+        email: cleanEmail,
         passwordHash,
         encryptedPassword,
         name: name.trim(),
-        role,
-        customerId: cleanCustomerId,
+        role: normalizeRole(role),
         isActive: true,
       },
       select: {
@@ -105,8 +97,6 @@ export async function POST(request: Request) {
         email: true,
         name: true,
         role: true,
-        customerId: true,
-        customer: { select: { id: true, name: true } },
         isActive: true,
         createdAt: true,
       },
@@ -127,50 +117,29 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { id, isActive, role, name, username, email, password, customerId } = body;
+    const { id, isActive, role, name, username, email, password } = body;
 
     if (!id) {
       return NextResponse.json({ error: 'ระบุ ID ผู้ใช้' }, { status: 400 });
     }
 
     const isSelf = currentUser.userId === id;
-    const isManager = canManageUsers(currentUser.role);
-    const isAdmin = canManageCompanySettings(currentUser.role);
-    if (isSelf && (isActive !== undefined || role !== undefined || customerId !== undefined)) {
-      return NextResponse.json({ error: 'ไม่สามารถระงับหรือเปลี่ยนสิทธิ์บัญชีของตนเองได้' }, { status: 400 });
-    }
-
-    // Reject unauthorized attempts before looking up the target account or its admin status.
-    if (!isManager && !isSelf) {
-      return NextResponse.json({ error: 'คุณไม่มีสิทธิ์แก้ไขบัญชีของผู้ใช้อื่น' }, { status: 403 });
-    }
+    const isAdmin = isAdminRole(currentUser.role);
 
     // Target user check
     const targetUser = await prisma.user.findUnique({ where: { id } });
     if (!targetUser) {
       return NextResponse.json({ error: 'ไม่พบผู้ใช้งานนี้ในระบบ' }, { status: 404 });
     }
-    if (!isSelf && !isAdmin && (isAdminRole(targetUser.role) || isAdminRole(role))) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถแก้ไขบัญชีหรือสิทธิ์ระดับ Admin ได้' }, { status: 403 });
-    }
-    const removingActiveAdmin = isAdminRole(targetUser.role) && targetUser.isActive &&
-      ((role !== undefined && !isAdminRole(role)) || isActive === false);
-    if (removingActiveAdmin &&
-        await prisma.user.count({ where: { role: { in: ['admin', 'admin_project'] }, isActive: true } }) <= 1) {
-      return NextResponse.json({ error: 'ไม่สามารถเปลี่ยนสิทธิ์หรือระงับ Admin คนสุดท้ายที่ยังใช้งานได้' }, { status: 400 });
+
+    // Only admin can modify other users' accounts; staff can only modify their own profile
+    if (!isAdmin && !isSelf) {
+      return NextResponse.json({ error: 'คุณไม่มีสิทธิ์แก้ไขบัญชีของผู้ใช้อื่น' }, { status: 403 });
     }
 
     const data: any = {};
-    if (typeof isActive === 'boolean' && isManager && !isSelf) data.isActive = isActive;
-    if (role !== undefined && isManager) {
-      if (!isRole(role)) {
-        return NextResponse.json({ error: 'กรุณาเลือกบทบาทผู้ใช้ที่ถูกต้อง' }, { status: 400 });
-      }
-      data.role = role;
-      data.customerId = null;
-    }
-    void customerId;
-
+    if (typeof isActive === 'boolean' && isAdmin) data.isActive = isActive;
+    if (role && (VALID_ROLES as readonly string[]).includes(role) && isAdmin) data.role = role;
     if (name !== undefined) {
       if (!name.trim()) {
         return NextResponse.json({ error: 'กรุณาระบุชื่อ-นามสกุล' }, { status: 400 });
@@ -195,16 +164,18 @@ export async function PUT(request: Request) {
       data.username = cleanUsername;
     }
 
-    if (email !== undefined && email.trim()) {
-      const cleanEmail = email.trim();
-      const existingEmail = await prisma.user.findFirst({
-        where: {
-          email: cleanEmail,
-          NOT: { id },
-        },
-      });
-      if (existingEmail) {
-        return NextResponse.json({ error: 'อีเมลนี้มีอยู่ในระบบแล้ว' }, { status: 400 });
+    if (email !== undefined) {
+      const cleanEmail = String(email || '').trim() || null;
+      if (cleanEmail) {
+        const existingEmail = await prisma.user.findFirst({
+          where: {
+            email: cleanEmail,
+            NOT: { id },
+          },
+        });
+        if (existingEmail) {
+          return NextResponse.json({ error: 'อีเมลนี้มีอยู่ในระบบแล้ว' }, { status: 400 });
+        }
       }
       data.email = cleanEmail;
     }
@@ -225,8 +196,9 @@ export async function PUT(request: Request) {
           return NextResponse.json({ error: 'รหัสผ่านเดิมไม่ถูกต้อง' }, { status: 400 });
         }
       }
-      data.passwordHash = await hashPassword(password.trim());
-      data.encryptedPassword = encryptStoredPassword(password.trim());
+      const cleanNewPassword = password.trim();
+      data.passwordHash = await hashPassword(cleanNewPassword);
+      data.encryptedPassword = encryptStoredPassword(cleanNewPassword);
     }
 
     const user = await prisma.user.update({
@@ -238,7 +210,6 @@ export async function PUT(request: Request) {
         email: true,
         name: true,
         role: true,
-        customerId: true,
         isActive: true,
       },
     });
@@ -252,13 +223,10 @@ export async function PUT(request: Request) {
         name: user.name,
         role: user.role,
         email: user.email,
-        customerId: user.customerId,
       });
       cookies().set(COOKIE_NAME, token, {
         httpOnly: true,
-        secure:
-          (request.headers.get('x-forwarded-proto') || '').split(',')[0].trim() === 'https' ||
-          new URL(request.url).protocol === 'https:',
+        secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
         maxAge: 60 * 60 * 24 * 7,
         path: '/',
@@ -275,45 +243,52 @@ export async function PUT(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const currentUser = await getCurrentUser();
-    if (!currentUser || !canManageUsers(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่ลบบัญชีผู้ใช้ได้' }, { status: 403 });
+    if (!currentUser || !isAdminRole(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถลบบัญชีผู้ใช้ได้' }, { status: 403 });
     }
 
-    const body = await request.json();
-    const id = typeof body.id === 'string' ? body.id : '';
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id')?.trim();
+
     if (!id) {
-      return NextResponse.json({ error: 'ระบุ ID ผู้ใช้' }, { status: 400 });
+      return NextResponse.json({ error: 'กรุณาระบุ ID ผู้ใช้ที่ต้องการลบ' }, { status: 400 });
     }
+
     if (id === currentUser.userId) {
-      return NextResponse.json({ error: 'ไม่สามารถลบบัญชีของตนเองได้' }, { status: 400 });
+      return NextResponse.json({ error: 'ไม่สามารถลบบัญชีของตัวเองที่กำลังใช้งานอยู่ได้' }, { status: 400 });
     }
 
     const targetUser = await prisma.user.findUnique({ where: { id } });
     if (!targetUser) {
       return NextResponse.json({ error: 'ไม่พบผู้ใช้งานนี้ในระบบ' }, { status: 404 });
     }
-    if (isAdminRole(targetUser.role) && !canManageCompanySettings(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถลบบัญชี Admin ได้' }, { status: 403 });
-    }
-    if (isAdminRole(targetUser.role) && targetUser.isActive &&
-        await prisma.user.count({ where: { role: { in: ['admin', 'admin_project'] }, isActive: true } }) <= 1) {
-      return NextResponse.json({ error: 'ไม่สามารถลบ Admin คนสุดท้ายที่ยังใช้งานได้' }, { status: 400 });
-    }
 
-    const [createdDocuments, updatedDocuments, createdRevisions, auditLogs] = await Promise.all([
-      prisma.document.count({ where: { createdById: id } }),
-      prisma.document.count({ where: { updatedById: id } }),
-      prisma.documentRevision.count({ where: { createdById: id } }),
-      prisma.auditLog.count({ where: { userId: id } }),
-    ]);
-    if (createdDocuments + updatedDocuments + createdRevisions + auditLogs > 0) {
-      return NextResponse.json(
-        { error: 'บัญชีนี้มีประวัติเอกสารหรือกิจกรรมในระบบ จึงลบไม่ได้ กรุณาระงับบัญชีแทน' },
-        { status: 409 }
-      );
-    }
+    await prisma.$transaction(async (tx) => {
+      // Transfer ownership of related records to the current admin so no documents or history are lost
+      await tx.document.updateMany({
+        where: { createdById: id },
+        data: { createdById: currentUser.userId },
+      });
+      await tx.document.updateMany({
+        where: { updatedById: id },
+        data: { updatedById: currentUser.userId },
+      });
+      await tx.documentRevision.updateMany({
+        where: { createdById: id },
+        data: { createdById: currentUser.userId },
+      });
+      await tx.auditLog.updateMany({
+        where: { userId: id },
+        data: { userId: currentUser.userId },
+      });
+      await tx.documentTemplate.updateMany({
+        where: { createdById: id },
+        data: { createdById: null },
+      });
 
-    await prisma.user.delete({ where: { id } });
+      await tx.user.delete({ where: { id } });
+    });
+
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Delete user error:', error);

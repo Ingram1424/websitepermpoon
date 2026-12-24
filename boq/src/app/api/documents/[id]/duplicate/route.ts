@@ -1,11 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { generateDocumentNumber, recordDocumentSequenceHighWaterMark } from '@/lib/sequence';
+import { generateDocumentNumber } from '@/lib/sequence';
 import { recordAuditLog } from '@/lib/audit';
-import { canManageDocuments } from '@/lib/roles';
-import { documentAccessWhere } from '@/lib/permissions';
-import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
 
 export async function POST(
   request: Request,
@@ -16,13 +13,10 @@ export async function POST(
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (!canManageDocuments(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถทำสำเนาเอกสารได้' }, { status: 403 });
-    }
 
     const { id } = params;
-    const sourceDoc = await prisma.document.findFirst({
-      where: { id, ...documentAccessWhere(currentUser) },
+    const sourceDoc = await prisma.document.findUnique({
+      where: { id },
       include: {
         revisions: {
           orderBy: { revisionNumber: 'desc' },
@@ -78,13 +72,6 @@ export async function POST(
         },
       });
 
-      await recordDocumentSequenceHighWaterMark(tx, {
-        docType: sourceDoc.documentType as 'QUOTATION' | 'BOQ',
-        documentNumber: newDocNumber,
-      });
-
-      const normalizedAtt = normalizeAttachmentFields({}, sourceRev);
-
       const newRev = await tx.documentRevision.create({
         data: {
           documentId: newDoc.id,
@@ -101,19 +88,11 @@ export async function POST(
           paymentTerms: sourceRev.paymentTerms,
           executionDuration: sourceRev.executionDuration,
           warrantyDuration: sourceRev.warrantyDuration,
-          contractYears: sourceRev.contractYears ?? 1,
-          attnName: sourceRev.attnName,
-          contactPerson: sourceRev.contactPerson,
-          contactPhone: sourceRev.contactPhone,
-          sitePhotoUrl: sourceRev.sitePhotoUrl,
-          attachmentUrl: normalizedAtt.attachmentUrl,
-          attachmentName: normalizedAtt.attachmentName,
-          attachmentSize: normalizedAtt.attachmentSize,
-          attachmentsJson: normalizedAtt.attachmentsJson,
           vatRate: sourceRev.vatRate,
           isVatIncluded: sourceRev.isVatIncluded,
           discountType: sourceRev.discountType,
           discountValue: sourceRev.discountValue,
+          overheadType: sourceRev.overheadType,
           overheadRate: sourceRev.overheadRate,
           overheadAmount: sourceRev.overheadAmount,
           subtotal: sourceRev.subtotal,
@@ -122,7 +101,7 @@ export async function POST(
           vatAmount: sourceRev.vatAmount,
           grandTotal: sourceRev.grandTotal,
           thaiBahtText: sourceRev.thaiBahtText,
-          tableStyleJson: sourceRev.tableStyleJson,
+          snapshotData: sourceRev.snapshotData,
           createdById: currentUser.userId,
         },
       });
@@ -132,10 +111,10 @@ export async function POST(
         const newCat = await tx.boqCategory.create({
           data: {
             revisionId: newRev.id,
+            itemCode: cat.itemCode,
             name: cat.name,
             orderIndex: cat.orderIndex,
             subtotal: cat.subtotal,
-            styleJson: cat.styleJson,
           },
         });
 
@@ -145,6 +124,7 @@ export async function POST(
               revisionId: newRev.id,
               categoryId: newCat.id,
               itemNo: it.itemNo,
+              itemCode: it.itemCode,
               description: it.description,
               specification: it.specification,
               unit: it.unit,
@@ -156,7 +136,6 @@ export async function POST(
               unitPrice: it.unitPrice,
               amount: it.amount,
               notes: it.notes,
-              styleJson: it.styleJson,
               orderIndex: it.orderIndex,
             },
           });

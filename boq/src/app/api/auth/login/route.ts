@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { comparePassword, createSessionToken, COOKIE_NAME } from '@/lib/auth';
+import { comparePassword, createSessionToken, COOKIE_NAME, encryptStoredPassword } from '@/lib/auth';
 import { clientIp, loginBlockedFor, recordLoginFailure, recordLoginSuccess } from '@/lib/security';
 
 // Pre-computed hash so unknown users cost the same time as wrong passwords.
@@ -35,13 +35,24 @@ export async function POST(request: Request) {
     }
     recordLoginSuccess(key);
 
+    // Backfill encrypted password for legacy accounts upon successful login
+    if (!user.encryptedPassword) {
+      try {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { encryptedPassword: encryptStoredPassword(password) },
+        });
+      } catch (err) {
+        console.warn('Backfill encryptedPassword failed:', err);
+      }
+    }
+
     const token = await createSessionToken({
       userId: user.id,
       username: user.username,
       name: user.name,
       role: user.role,
       email: user.email,
-      customerId: user.customerId,
     });
 
     const response = NextResponse.json({
@@ -52,18 +63,14 @@ export async function POST(request: Request) {
         name: user.name,
         role: user.role,
         email: user.email,
-        customerId: user.customerId,
       },
     });
-
-    const proto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim();
-    const isHttps = proto ? proto === 'https' : request.url.startsWith('https://');
 
     response.cookies.set({
       name: COOKIE_NAME,
       value: token,
       httpOnly: true,
-      secure: isHttps,
+      secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
       maxAge: 60 * 60 * 12, // 12 hours

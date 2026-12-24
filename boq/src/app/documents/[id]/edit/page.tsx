@@ -5,22 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { calculateDocumentTotals } from '@/lib/calculations';
-import {
-  parseSitePhotoConfig,
-  serializeSitePhotoConfig,
-  type SitePhotoConfig,
-} from '@/lib/photoUtils';
-import {
-  parseBoqTableStyle,
-  serializeBoqTableStyle,
-  type BoqTableStyle,
-} from '@/lib/boqStyleUtils';
-import { parseAttachments, AttachmentItem } from '@/lib/attachmentUtils';
-import { ReferenceAttachmentsCard, uploadAttachmentFiles } from '@/components/ReferenceAttachments';
-import { ThaiDateInput } from '@/components/ThaiDateInput';
-import { SitePhotoSectionsEditor } from '@/components/SitePhotoSectionsEditor';
-import { BoqInlineTotalsTable } from '@/components/BoqInlineTotalsTable';
-import { QuotationLivePreview } from '@/components/QuotationLivePreview';
+import { parseSitePhotoPages, serializeSitePhotoPages, SitePhotoPage } from '@/lib/photoUtils';
+import { PhotoPageBoard } from '@/components/PhotoPageBoard';
 import {
   FileText,
   Plus,
@@ -40,25 +26,36 @@ import {
   Camera,
   Image as ImageIcon,
   PenTool,
+  FileSpreadsheet,
   Paperclip,
   FileDown,
   ExternalLink,
   Coins,
   Eye,
   EyeOff,
-  ChevronDown,
-  Send,
   PanelRightOpen,
+  PanelRightClose,
 } from 'lucide-react';
 import Link from 'next/link';
 import { SignaturePadModal } from '@/components/SignaturePadModal';
+import { ExcelImportModal } from '@/components/ExcelImportModal';
 import { ExcelBoqGrid, ExcelBoqRow, createEmptyExcelRow } from '@/components/ExcelBoqGrid';
 import { categoriesToExcelRows, excelRowsToCategories } from '@/lib/excelBoqMapper';
-import { canManageDocuments } from '@/lib/roles';
+import { hydrateCategoriesWithCellStyles } from '@/lib/cellStyles';
+import { SheetHeaderBlock, SheetHeaderField } from '@/components/SheetHeaderBlock';
+import { SheetTotalsBlock } from '@/components/SheetTotalsBlock';
+import QuotationPaper from '@/components/QuotationPaper';
+import { InternalReferencePanel } from '@/components/InternalReferencePanel';
+import {
+  InternalReferenceImage,
+  parseInternalReferences,
+  serializeInternalReferences,
+} from '@/lib/referenceUtils';
 
 interface BoqItemInput {
   id?: string;
   itemNo: number;
+  itemCode?: string | null;
   description: string;
   specification: string;
   unit: string;
@@ -70,12 +67,11 @@ interface BoqItemInput {
   unitPrice: number;
   amount: number;
   notes: string;
-  styleJson?: string | null;
 }
 
 interface CategoryInput {
+  itemCode?: string | null;
   name: string;
-  styleJson?: string | null;
   items: BoqItemInput[];
 }
 
@@ -92,7 +88,7 @@ export default function EditDocumentPage() {
   // Form states
   const [documentNumber, setDocumentNumber] = useState('');
   const [title, setTitle] = useState('');
-  const [status, setStatus] = useState('DRAFT');
+  const [status, setStatus] = useState('IN_PROGRESS');
   const [revisionReason, setRevisionReason] = useState('');
   const [nextRevCode, setNextRevCode] = useState('Rev.01');
   const [documentDate, setDocumentDate] = useState('');
@@ -175,64 +171,64 @@ export default function EditDocumentPage() {
   const [attnName, setAttnName] = useState('');
   const [contactPerson, setContactPerson] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [photoConfig, setPhotoConfig] = useState<SitePhotoConfig>({
-    photosPerPage: 4,
-    sections: [],
-  });
-  const [tableStyle, setTableStyle] = useState<BoqTableStyle>({});
-  const [sheetTab, setSheetTab] = useState<'edit' | 'preview'>('edit');
-  const [showNotesColumn, setShowNotesColumn] = useState(false);
-  const [showInternalRef, setShowInternalRef] = useState(false);
-  const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
-  const [companyInfo, setCompanyInfo] = useState<any>({
-    companyNameTh: 'บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด',
-    address: 'สำนักงานใหญ่ เลขที่ 19/57 ซอยเลียบคลองสอง 27 แขวงสามวาตะวันตก เขตคลองสามวา กรุงเทพมหานคร 10510',
-    phone: '062-989-5256',
-    email: 'phoemphoon.pp@gmail.com',
-  });
-
-  useEffect(() => {
-    fetch('/api/settings')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.settings) setCompanyInfo(d.settings);
-      })
-      .catch(() => {});
-  }, []);
+  const [sitePhotoPages, setSitePhotoPages] = useState<SitePhotoPage[]>([]);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [overheadType, setOverheadType] = useState<'PERCENT' | 'AMOUNT'>('PERCENT');
   const [overheadRate, setOverheadRate] = useState(10.0);
 
-  // File Attachments State (up to 20 files, max 4 MB each)
-  const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
+  // File Attachment State (PDF, Excel, Scan, etc.)
+  const [attachmentUrl, setAttachmentUrl] = useState('');
+  const [attachmentName, setAttachmentName] = useState('');
+  const [attachmentSize, setAttachmentSize] = useState<number | null>(null);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [creationMode, setCreationMode] = useState<'attachment' | 'table'>('table');
   const [attachmentGrandTotal, setAttachmentGrandTotal] = useState<number | ''>('');
 
-  const handleUploadAttachments = async (fileList: FileList) => {
+  // Excel Import Modal State
+  const [showExcelModal, setShowExcelModal] = useState(false);
+
+  // Internal-only reference features (never printed on PDF)
+  const [showInternalCol, setShowInternalCol] = useState(false);
+  const [showRefPanel, setShowRefPanel] = useState(false);
+  const [internalRefImages, setInternalRefImages] = useState<InternalReferenceImage[]>([]);
+
+  const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 4 * 1024 * 1024) {
+      alert(`ไฟล์ "${file.name}" มีขนาดเกิน 4 MB กรุณาเลือกไฟล์ที่มีขนาดไม่เกิน 4 MB`);
+      e.target.value = '';
+      return;
+    }
+
     setUploadingAttachment(true);
     try {
-      const { uploaded, errors } = await uploadAttachmentFiles(fileList, attachments.length);
-      if (errors.length > 0) alert(errors.join('\n'));
-      if (uploaded.length > 0) {
-        setAttachments((prev) => [...prev, ...uploaded]);
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+      if (res.status === 413) {
+        alert('ไฟล์มีขนาดใหญ่เกินกว่าที่เซิร์ฟเวอร์รองรับ (ขนาดสูงสุดไม่เกิน 4 MB)');
+        return;
+      }
+      const data = await res.json();
+      if (res.ok && data.url) {
+        setAttachmentUrl(data.url);
+        setAttachmentName(data.name || file.name);
+        setAttachmentSize(data.size || file.size);
+        setCreationMode('attachment');
+      } else {
+        alert(data.error || 'อัปโหลดไฟล์ไม่สำเร็จ');
       }
     } catch {
       alert('เกิดข้อผิดพลาดในการอัปโหลดไฟล์');
     } finally {
       setUploadingAttachment(false);
+      e.target.value = '';
     }
-  };
-
-  const handleRemoveAttachment = (idxToRemove: number) => {
-    setAttachments((prev) => prev.filter((_, idx) => idx !== idxToRemove));
-  };
-
-  const handleSetPrimaryAttachment = (idxToPromote: number) => {
-    if (idxToPromote <= 0) return;
-    setAttachments((prev) => {
-      if (idxToPromote >= prev.length) return prev;
-      const target = prev[idxToPromote];
-      return [target, ...prev.filter((_, i) => i !== idxToPromote)];
-    });
   };
 
   // Commercial terms
@@ -246,7 +242,6 @@ export default function EditDocumentPage() {
   const [isVatIncluded, setIsVatIncluded] = useState(false);
   const [discountType, setDiscountType] = useState<'PERCENT' | 'AMOUNT'>('PERCENT');
   const [discountValue, setDiscountValue] = useState(0);
-  const [contractYears, setContractYears] = useState(1);
 
   // Categories & Items
   const [categories, setCategories] = useState<CategoryInput[]>([]);
@@ -267,10 +262,25 @@ export default function EditDocumentPage() {
   const [newLocationNotes, setNewLocationNotes] = useState('');
   const [showTemplateModal, setShowTemplateModal] = useState(false);
 
+  // Sheet view: spreadsheet entry vs. company-format paper preview
+  const [sheetView, setSheetView] = useState<'edit' | 'preview'>('edit');
+  const [companySettings, setCompanySettings] = useState<any>(null);
+
+  // Company heading for the paper preview (falls back to the component's built-in default)
+  useEffect(() => {
+    if (!user) return;
+    fetch('/api/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.settings) setCompanySettings(data.settings);
+      })
+      .catch(() => {});
+  }, [user]);
+
   const fetchDocument = async () => {
     setFetching(true);
     try {
-      const res = await fetch(`/api/documents/${id}`);
+      const res = await fetch(`/api/documents/${id}`, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         const doc = data.document;
@@ -278,7 +288,15 @@ export default function EditDocumentPage() {
 
         setDocumentNumber(doc.documentNumber || '');
         setTitle(doc.title);
-        setStatus(doc.status);
+        const normalizedStatus =
+          doc.status === 'PENDING_REVIEW'
+            ? 'PENDING_REVIEW'
+            : doc.status === 'RETURNED'
+              ? 'RETURNED'
+              : ['APPROVED', 'SENT', 'ACCEPTED'].includes(doc.status)
+                ? 'APPROVED'
+                : 'IN_PROGRESS';
+        setStatus(normalizedStatus);
         setSelectedProjectId(doc.projectId || '');
         setIsProjectJob(!!doc.projectId);
         setSelectedCustomerId(doc.customerId || '');
@@ -304,14 +322,12 @@ export default function EditDocumentPage() {
           if (rev.attnName) setAttnName(rev.attnName);
           if (rev.contactPerson) setContactPerson(rev.contactPerson);
           if (rev.contactPhone) setContactPhone(rev.contactPhone);
-          if (rev.sitePhotoUrl) setPhotoConfig(parseSitePhotoConfig(rev.sitePhotoUrl));
-          if (rev.tableStyleJson) setTableStyle(parseBoqTableStyle(rev.tableStyleJson));
-          const parsedAtts = parseAttachments(rev);
-          setAttachments(parsedAtts);
+          if (rev.sitePhotoUrl) setSitePhotoPages(parseSitePhotoPages(rev.sitePhotoUrl));
+          if (rev.attachmentUrl) setAttachmentUrl(rev.attachmentUrl);
+          if (rev.attachmentName) setAttachmentName(rev.attachmentName);
+          if (rev.attachmentSize) setAttachmentSize(rev.attachmentSize);
+          if (rev.overheadType) setOverheadType(rev.overheadType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT');
           if (rev.overheadRate !== undefined) setOverheadRate(rev.overheadRate);
-          if (rev.contractYears !== undefined) {
-            setContractYears(Math.min(99, Math.max(1, Math.floor(Number(rev.contractYears) || 1))));
-          }
 
           setDocumentDate(new Date(rev.documentDate).toISOString().slice(0, 10));
           setExpiryDate(
@@ -353,15 +369,16 @@ export default function EditDocumentPage() {
           setDiscountType(rev.discountType as any);
           setDiscountValue(rev.discountValue);
 
-          const formattedCats = (rev.categories || []).map((c: any) => ({
+          const rawFormattedCats: CategoryInput[] = (rev.categories || []).map((c: any) => ({
+            itemCode: c.itemCode,
             name: c.name,
-            styleJson: c.styleJson ?? null,
             items: (c.items || []).map((it: any) => ({
               id: it.id,
               itemNo: it.itemNo,
+              itemCode: it.itemCode,
               description: it.description,
               specification: it.specification || '',
-              unit: it.unit || 'JOB',
+              unit: it.unit || '',
               quantity: it.quantity,
               materialPrice: it.materialPrice || 0,
               materialAmount: it.materialAmount !== undefined ? it.materialAmount : ((it.quantity || 1) * (it.materialPrice || 0)),
@@ -370,11 +387,24 @@ export default function EditDocumentPage() {
               unitPrice: it.unitPrice || 0,
               amount: it.amount,
               notes: it.notes || '',
-              styleJson: it.styleJson ?? null,
             })),
           }));
+          const formattedCats = hydrateCategoriesWithCellStyles(rawFormattedCats, rev.snapshotData);
           setCategories(formattedCats);
-          setExcelRows(categoriesToExcelRows(formattedCats));
+          const mappedRows = categoriesToExcelRows(formattedCats);
+          setExcelRows(mappedRows);
+
+          const loadedRefItems = parseInternalReferences(
+            doc.internalReferenceImages,
+            doc.internalNotes
+          );
+          setInternalRefImages(loadedRefItems);
+          if (mappedRows.some((r) => (r.notes || '').trim() !== '')) {
+            setShowInternalCol(true);
+          }
+          if (loadedRefItems.length > 0) {
+            setShowRefPanel(true);
+          }
 
           const hasCustom = (rev.categories || []).some((c: any) =>
             (c.items || []).some((it: any) =>
@@ -384,7 +414,7 @@ export default function EditDocumentPage() {
               (Number(it.amount) || 0) > 0
             )
           );
-          if (parsedAtts.length > 0 && !hasCustom) {
+          if (rev.attachmentUrl && !hasCustom) {
             setCreationMode('attachment');
             setAttachmentGrandTotal(rev.grandTotal || '');
           }
@@ -399,7 +429,6 @@ export default function EditDocumentPage() {
 
   useEffect(() => {
     if (!loading && !user) router.push('/login');
-    if (user && !canManageDocuments(user.role)) router.replace('/documents');
     if (user && id) {
       fetchDocument();
       Promise.all([
@@ -653,6 +682,44 @@ export default function EditDocumentPage() {
     setCategories(copy);
   };
 
+  const handleImportExcelItems = (
+    importedItems: any[],
+    targetCategoryIdx: number,
+    newCatTitle?: string
+  ) => {
+    let nextCategories: CategoryInput[];
+    if (targetCategoryIdx === -1) {
+      nextCategories = [
+        ...categories,
+        {
+          name: (newCatTitle || '').trim() || `หมวดงานนำเข้าจาก Excel (${new Date().toLocaleDateString('th-TH')})`,
+          items: importedItems.map((it, idx) => ({ ...it, itemNo: idx + 1 })),
+        },
+      ];
+    } else {
+      const copy = [...categories];
+      const curCat = copy[targetCategoryIdx];
+      if (!curCat) return;
+
+      const isCurCatEmpty =
+        curCat.items.length === 1 &&
+        !curCat.items[0].description.trim() &&
+        curCat.items[0].unitPrice === 0;
+
+      if (isCurCatEmpty) {
+        curCat.items = importedItems.map((it, idx) => ({ ...it, itemNo: idx + 1 }));
+      } else {
+        const startNo = curCat.items.length + 1;
+        const renumbered = importedItems.map((it, idx) => ({ ...it, itemNo: startNo + idx }));
+        curCat.items = [...curCat.items, ...renumbered];
+      }
+      nextCategories = copy;
+    }
+
+    setCategories(nextCategories);
+    setExcelRows(categoriesToExcelRows(nextCategories));
+  };
+
   // Live calculation
   const allFlat = categories.flatMap((c) =>
     c.items.map((i) => ({
@@ -668,12 +735,104 @@ export default function EditDocumentPage() {
     isVatIncluded,
     discountType,
     discountValue,
+    overheadType,
     overheadRate,
-    contractYears,
   });
 
-  // Auto-Revision Save Handler: creates the next Revision and sets chosen status
-  const handleSaveAction = async (targetStatus: 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' = 'PENDING_REVIEW') => {
+  // Sheet heading cells -> existing form state (the save payload is unchanged)
+  const handleSheetHeaderChange = (field: SheetHeaderField, value: string) => {
+    switch (field) {
+      case 'customerName':
+        setCustomerName(value);
+        if (selectedCustomerId) {
+          const currentCust = customers.find((x) => x.id === selectedCustomerId);
+          if (!currentCust || currentCust.name !== value) {
+            setSelectedCustomerId('');
+          }
+        }
+        break;
+      case 'customerAddress':
+        setCustomerAddress(value);
+        break;
+      case 'title':
+        setTitle(value);
+        break;
+      case 'workingLocation':
+        setWorkingLocation(value);
+        break;
+      case 'attnName':
+        setAttnName(value);
+        break;
+      case 'documentNumber':
+        setDocumentNumber(value);
+        break;
+      case 'documentDate':
+        setDocumentDate(value);
+        break;
+      case 'contactPerson':
+        setContactPerson(value);
+        break;
+      case 'contactPhone':
+        setContactPhone(value);
+        break;
+    }
+  };
+
+  // Unsaved revision in the shape the company-format paper reads, for the "paper" tab
+  const previewDocument = {
+    documentNumber,
+    title,
+    customerName,
+    customerAddress,
+    workingLocation,
+    attnName,
+    contactPerson,
+    contactPhone,
+  };
+  const previewRevision = {
+    documentDate,
+    attnName,
+    contactPerson,
+    contactPhone,
+    preparedBy,
+    preparedSignatureUrl,
+    preparedDate,
+    approvedBy,
+    approvedSignatureUrl,
+    approvedDate,
+    clientSignerName,
+    clientSignatureUrl,
+    clientSignedDate,
+    notes,
+    paymentTerms,
+    overheadType,
+    overheadRate,
+    overheadAmount: totals.overheadAmount,
+    discountAmount: totals.discountAmount,
+    vatRate,
+    isVatIncluded,
+    subtotal: totals.subtotal,
+    totalBeforeVat: totals.totalBeforeVat,
+    vatAmount: totals.vatAmount,
+    grandTotal: totals.grandTotal,
+    sitePhotos: serializeSitePhotoPages(sitePhotoPages),
+    categories: categories.map((cat, catIdx) => ({
+      ...cat,
+      id: `preview-cat-${catIdx}`,
+      itemCode: cat.itemCode,
+      name: cat.name,
+      items: cat.items.map((item, itemIdx) => ({ ...item, id: `preview-item-${catIdx}-${itemIdx}` })),
+    })),
+  };
+
+  const isDraftEdit = ['DRAFT', 'IN_PROGRESS'].includes(document?.status || '');
+  const currentRevCode = document?.latestRevisionCode || 'Rev.00';
+  const targetRevCode = isDraftEdit ? currentRevCode : nextRevCode;
+
+  // Save Handler:
+  // - If document is still in Draft / In Progress, update current revision IN-PLACE (no Rev bump!)
+  // - Once document has been sent for approval or approved, create the next Revision cleanly.
+  const handleSaveAction = async (targetStatus: 'IN_PROGRESS' | 'PENDING_REVIEW' | 'APPROVED' = 'PENDING_REVIEW') => {
     if (!title.trim()) {
       alert('กรุณากรอกชื่องาน');
       return;
@@ -695,26 +854,85 @@ export default function EditDocumentPage() {
     setSaving(true);
 
     try {
-      // 1. Update master document attributes
-      await fetch(`/api/documents/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: title.trim(),
-          status: targetStatus,
-          customerId: selectedCustomerId || null,
-          locationId: selectedLocationId || null,
-          customerName: customerName.trim() || null,
-          customerAddress: customerAddress.trim() || null,
-          customerTaxId: customerTaxId.trim() || null,
-          workingLocation: workingLocation.trim() || null,
-          attnName: attnName.trim() || null,
-          contactPerson: contactPerson.trim() || null,
-          contactPhone: contactPhone.trim() || null,
-        }),
-      });
+      const statusSuccessLabel =
+        targetStatus === 'APPROVED'
+          ? 'อนุมัติเรียบร้อย'
+          : targetStatus === 'PENDING_REVIEW'
+            ? 'ส่งเข้าแท็บรออนุมัติ'
+            : 'บันทึกร่างเรียบร้อย';
 
-      // 2. Create the next revision automatically
+      if (isDraftEdit) {
+        // Still a draft: save in-place on the current revision (do NOT create a new Revision yet)
+        const currentRevId = document.revisions?.[0]?.id;
+        const putRes = await fetch(`/api/documents/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            revisionId: currentRevId,
+            documentNumber: documentNumber.trim() || undefined,
+            title: title.trim(),
+            status: targetStatus,
+            projectId: isProjectJob ? (selectedProjectId || null) : null,
+            customerId: selectedCustomerId || null,
+            locationId: selectedLocationId || null,
+            customerName: customerName.trim() || null,
+            customerAddress: customerAddress.trim() || null,
+            customerTaxId: customerTaxId.trim() || null,
+            workingLocation: workingLocation.trim() || null,
+            attnName: attnName.trim() || null,
+            contactPerson: contactPerson.trim() || null,
+            contactPhone: contactPhone.trim() || null,
+            documentDate,
+            expiryDate: expiryDate || null,
+            preparedBy,
+            preparedSignatureUrl,
+            preparedDate: preparedDate || null,
+            checkedBy,
+            checkedSignatureUrl,
+            checkedDate: checkedDate || null,
+            approvedBy,
+            approvedSignatureUrl,
+            approvedDate: approvedDate || null,
+            clientSignerName,
+            clientSignatureUrl,
+            clientSignedDate: clientSignedDate || null,
+            notes,
+            paymentTerms: creationMode === 'attachment' ? null : paymentTerms,
+            executionDuration: creationMode === 'attachment' ? null : executionDuration,
+            warrantyDuration: creationMode === 'attachment' ? null : warrantyDuration,
+            overheadType: creationMode === 'attachment' ? 'PERCENT' : overheadType,
+            overheadRate: creationMode === 'attachment' ? 0 : overheadRate,
+            vatRate: creationMode === 'attachment' ? 0 : vatRate,
+            isVatIncluded,
+            discountType,
+            discountValue,
+            categories: creationMode === 'attachment' ? [] : categories,
+            internalNotes: null,
+            internalReferenceImages: serializeInternalReferences(internalRefImages),
+            attachmentUrl: attachmentUrl.trim() || null,
+            attachmentName: attachmentName.trim() || null,
+            attachmentSize: attachmentSize || null,
+            grandTotal: creationMode === 'attachment' ? (Number(attachmentGrandTotal) || 0) : undefined,
+            sitePhotoUrl: serializeSitePhotoPages(sitePhotoPages),
+          }),
+        });
+
+        const putData = await putRes.json().catch(() => null);
+        if (!putRes.ok || !putData?.success) {
+          if (putRes.status === 409 && putData?.message) {
+            setConflictError(putData.message);
+          } else {
+            alert(putData?.error || 'เกิดข้อผิดพลาดในการบันทึกร่างเอกสาร');
+          }
+          return;
+        }
+
+        alert(`บันทึกเอกสาร (${currentRevCode}) เรียบร้อยแล้ว (${statusSuccessLabel})`);
+        router.push(`/documents`);
+        return;
+      }
+
+      // Already submitted/approved: create the next Revision FIRST so the old snapshot stays frozen.
       const revPayload = {
         revisionReason: revisionReason.trim() || `ปรับปรุงข้อมูล (${nextRevCode})`,
         status: targetStatus,
@@ -737,20 +955,21 @@ export default function EditDocumentPage() {
         paymentTerms: creationMode === 'attachment' ? null : paymentTerms,
         executionDuration: creationMode === 'attachment' ? null : executionDuration,
         warrantyDuration: creationMode === 'attachment' ? null : warrantyDuration,
+        overheadType: creationMode === 'attachment' ? 'PERCENT' : overheadType,
         overheadRate: creationMode === 'attachment' ? 0 : overheadRate,
         vatRate: creationMode === 'attachment' ? 0 : vatRate,
         isVatIncluded,
         discountType,
         discountValue,
-        contractYears: creationMode === 'attachment' ? 1 : contractYears,
         categories: creationMode === 'attachment' ? [] : categories,
-        attachments,
-        attachmentUrl: attachments[0]?.url || null,
-        attachmentName: attachments[0]?.name || null,
-        attachmentSize: attachments[0]?.size ?? null,
+        attachmentUrl: attachmentUrl.trim() || null,
+        attachmentName: attachmentName.trim() || null,
+        attachmentSize: attachmentSize || null,
         grandTotal: creationMode === 'attachment' ? (Number(attachmentGrandTotal) || 0) : undefined,
-        sitePhotoUrl: serializeSitePhotoConfig(photoConfig),
-        tableStyleJson: serializeBoqTableStyle(tableStyle),
+        sitePhotoUrl: serializeSitePhotoPages(sitePhotoPages),
+        attnName: attnName.trim() || null,
+        contactPerson: contactPerson.trim() || null,
+        contactPhone: contactPhone.trim() || null,
       };
 
       const res = await fetch(`/api/documents/${id}/revisions`, {
@@ -760,17 +979,44 @@ export default function EditDocumentPage() {
       });
 
       const data = await res.json();
-      if (res.ok && data.success) {
-        const statusLabel =
-          targetStatus === 'APPROVED'
-            ? 'อนุมัติเรียบร้อย'
-            : targetStatus === 'DRAFT'
-            ? 'บันทึกร่างเรียบร้อย'
-            : 'ส่งเข้าแท็บรออนุมัติ';
-        alert(`บันทึก ${nextRevCode} เรียบร้อยแล้ว (${statusLabel})`);
-        router.push(`/documents`);
-      } else {
+      if (!res.ok || !data.success) {
         alert(data.error || 'เกิดข้อผิดพลาดในการบันทึก Revision');
+        return;
+      }
+
+      // 2. Update the master document attributes, on the revision just created
+      const headerRes = await fetch(`/api/documents/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          revisionId: data.revision?.id,
+          title: title.trim(),
+          status: targetStatus,
+          customerId: selectedCustomerId || null,
+          locationId: selectedLocationId || null,
+          customerName: customerName.trim() || null,
+          customerAddress: customerAddress.trim() || null,
+          customerTaxId: customerTaxId.trim() || null,
+          workingLocation: workingLocation.trim() || null,
+          attnName: attnName.trim() || null,
+          contactPerson: contactPerson.trim() || null,
+          contactPhone: contactPhone.trim() || null,
+          internalNotes: null,
+          internalReferenceImages: serializeInternalReferences(internalRefImages),
+        }),
+      });
+
+      if (!headerRes.ok) {
+        const headerData = await headerRes.json().catch(() => null);
+        alert(
+          `บันทึก ${nextRevCode} แล้ว แต่บันทึกข้อมูลหัวเอกสารไม่สำเร็จ (${
+            headerData?.error || `HTTP ${headerRes.status}`
+          }) กรุณาเปิดแก้ไขอีกครั้งเพื่อตรวจสอบ`
+        );
+        router.push(`/documents/${id}`);
+      } else {
+        alert(`บันทึก ${nextRevCode} เรียบร้อยแล้ว (${statusSuccessLabel})`);
+        router.push(`/documents`);
       }
     } catch {
       alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
@@ -791,8 +1037,8 @@ export default function EditDocumentPage() {
   const isFormDirty = Boolean(
     title.trim() !== (document?.title || '').trim() ||
     revisionReason.trim() ||
-    photoConfig.sections.some((s) => s.photos.length > 0 || s.title.trim()) ||
-    JSON.stringify(attachments) !== JSON.stringify(parseAttachments(document?.revisions?.[0]))
+    sitePhotoPages.some((p) => p.photos.length > 0) ||
+    attachmentUrl !== (document?.revisions?.[0]?.attachmentUrl || '')
   );
 
   useEffect(() => {
@@ -802,82 +1048,161 @@ export default function EditDocumentPage() {
         e.returnValue = '';
       }
     };
+
+    const handleAnchorClick = (e: MouseEvent) => {
+      if (!isFormDirty || saving) return;
+
+      const target = (e.target as HTMLElement).closest('a');
+      if (!target || !target.href) return;
+
+      if (target.target === '_blank' || target.hasAttribute('download')) return;
+
+      try {
+        const targetUrl = new URL(target.href, window.location.origin);
+        const currentUrl = new URL(window.location.href);
+
+        if (targetUrl.pathname !== currentUrl.pathname || targetUrl.search !== currentUrl.search) {
+          const confirmed = window.confirm('คุณมีข้อมูลที่ยังไม่ได้บันทึก ต้องการออกจากหน้านี้ใช่หรือไม่?');
+          if (!confirmed) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+          }
+        }
+      } catch {
+        // ignore invalid url
+      }
+    };
+
     window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    window.document.addEventListener('click', handleAnchorClick, true);
+
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.document.removeEventListener('click', handleAnchorClick, true);
+    };
   }, [isFormDirty, saving]);
 
-  if (loading || fetching || !user || !canManageDocuments(user.role) || !document) {
+  if (loading || fetching || !document) {
     return <div className="p-12 text-center text-slate-400">กำลังโหลดข้อมูล...</div>;
   }
 
   return (
     <div className="flex-1 flex flex-col pb-24">
       <Header
-        title={`แก้ไขเอกสาร: ${document.documentNumber} (${nextRevCode})`}
-        subtitle={`แก้ไขข้อมูลจาก ${document.latestRevisionCode || 'Rev.00'} และบันทึกเป็น ${nextRevCode} ให้อัตโนมัติ`}
+        title={
+          isDraftEdit
+            ? `แก้ไขร่างเอกสาร: ${document.documentNumber} (${currentRevCode})`
+            : `แก้ไขเอกสาร: ${document.documentNumber} (ระบบจะรันเป็น ${nextRevCode} อัตโนมัติ)`
+        }
+        subtitle={
+          isDraftEdit
+            ? `กำลังทำต่อจากฉบับร่าง (${currentRevCode}) — ระบบจะเซฟทับร่างเดิมและยังไม่รัน Revision ใหม่จนกว่าจะส่งรออนุมัติ/อนุมัติแล้ว`
+            : `แก้ไขข้อมูลจาก ${currentRevCode} และบันทึกเป็น ${nextRevCode} ให้อัตโนมัติ`
+        }
         actions={
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 if (isFormDirty && !confirm('คุณมีข้อมูลที่ยังไม่ได้บันทึก ต้องการออกจากหน้านี้ใช่หรือไม่?')) return;
                 router.push(`/documents`);
               }}
-              className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+              className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
             >
               ยกเลิก
             </button>
             <button
-              type="button"
-              onClick={() => handleSaveAction('DRAFT')}
+              onClick={() => handleSaveAction('IN_PROGRESS')}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-bold shadow-2xs disabled:opacity-50 transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-300 shadow-xs disabled:opacity-50"
+              title="บันทึกร่าง กำลังจัดทำ ราคายังไม่เสร็จ"
             >
-              <Save className="w-3.5 h-3.5" />
-              {saving ? 'กำลังบันทึก...' : `บันทึกร่าง (${nextRevCode})`}
+              <span>💾</span>
+              {saving ? 'กำลังบันทึก...' : isDraftEdit ? 'บันทึกร่าง' : `บันทึกร่าง (${targetRevCode})`}
             </button>
             <button
-              type="button"
               onClick={() => handleSaveAction('PENDING_REVIEW')}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs disabled:opacity-50 transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs disabled:opacity-50"
+              title="ส่งรออนุมัติ (พร้อมตรวจ)"
             >
-              <Send className="w-3.5 h-3.5" />
-              {saving ? 'กำลังบันทึก...' : `ส่งรออนุมัติ (${nextRevCode})`}
+              <span>📨</span>
+              {saving ? 'กำลังบันทึก...' : `ส่งรออนุมัติ (${targetRevCode})`}
             </button>
             <button
-              type="button"
               onClick={() => handleSaveAction('APPROVED')}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs disabled:opacity-50 transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs disabled:opacity-50"
+              title="อนุมัติทันที"
             >
-              <Save className="w-3.5 h-3.5" />
-              {saving ? 'กำลังบันทึก...' : `อนุมัติทันที (${nextRevCode})`}
+              <Save className="w-4 h-4" />
+              {saving ? 'กำลังบันทึก...' : `อนุมัติทันที (${targetRevCode})`}
             </button>
           </div>
         }
       />
 
-      <div className="p-4 sm:p-6 max-w-[1440px] mx-auto w-full space-y-5">
-        {/* Auto Revision Alert & Note Input */}
-        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 p-3.5 rounded-xl shadow-xs flex flex-col md:flex-row md:items-center gap-3">
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="px-2.5 py-1 rounded-md bg-blue-600 text-white font-mono text-xs font-bold shadow-2xs">
-              {nextRevCode}
+      <div className={`p-6 mx-auto w-full space-y-6 ${showRefPanel && sheetView === 'edit' ? 'max-w-[1600px]' : 'max-w-7xl'}`}>
+        {/* Returned for Revision Alert Banner */}
+        {document.status === 'RETURNED' && (
+          <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 shadow-xs space-y-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-300 font-bold">
+                ส่งกลับแก้ไข
+              </span>
+              {document.returnedByName && (
+                <span className="text-rose-700">
+                  ส่งกลับโดย <strong>{document.returnedByName}</strong>
+                  {document.returnedAt && (
+                    <> • {new Date(document.returnedAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}</>
+                  )}
+                </span>
+              )}
+            </div>
+            {document.returnReason && (
+              <div className="bg-white/90 border border-rose-200 rounded-lg px-3 py-2 text-slate-800 whitespace-pre-line">
+                <span className="font-semibold text-rose-700">หมายเหตุสิ่งที่ต้องแก้: </span>
+                {document.returnReason}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Draft vs Auto-Revision Notice Banner */}
+        {isDraftEdit ? (
+          <div className="bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl shadow-xs flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-1 rounded-md bg-slate-700 text-white font-mono text-xs font-bold">
+              {currentRevCode} (ฉบับร่าง)
             </span>
-            <span className="text-xs font-bold text-slate-800 whitespace-nowrap">
-              หมายเหตุการแก้ไข:
+            <span className="text-xs text-slate-700">
+              เอกสารนี้ยังอยู่ในสถานะ <strong>กำลังจัดทำ</strong> — การกดบันทึกจะอัปเดตลงใน <strong>{currentRevCode}</strong> เดิม ยังไม่รัน Revision ใหม่จนกว่าจะส่งรออนุมัติหรืออนุมัติแล้ว
             </span>
           </div>
-          <input
-            type="text"
-            value={revisionReason}
-            onChange={(e) => setRevisionReason(e.target.value)}
-            placeholder="เช่น ปรับลดราคาตามตกลงกับลูกค้า, แก้ไขปริมาณงานตามหน้างานจริง (แสดงใน PDF)"
-            className="flex-1 min-w-0 border border-blue-200 bg-white rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-          />
-        </div>
-
+        ) : (
+          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 p-4 rounded-xl shadow-xs space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-1 rounded-md bg-blue-600 text-white font-mono text-xs font-bold shadow-2xs">
+                {nextRevCode} (อัตโนมัติ)
+              </span>
+              <span className="text-xs font-bold text-slate-800">
+                การกดแก้ไขและบันทึกครั้งนี้ ระบบจะรันเป็น {nextRevCode} ต่อจาก {currentRevCode} ให้อัตโนมัติ
+              </span>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                หมายเหตุการแก้ไข ({nextRevCode}) <span className="text-slate-400 font-normal">(บันทึกในประวัติ Revision)</span>
+              </label>
+              <input
+                type="text"
+                value={revisionReason}
+                onChange={(e) => setRevisionReason(e.target.value)}
+                placeholder="เช่น ปรับลดราคาตามตกลงกับลูกค้า, แก้ไขปริมาณงานตามหน้างานจริง"
+                className="w-full border border-blue-200 bg-white rounded-lg px-3 py-2 text-xs md:text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
         {/* Conflict Error Notification */}
         {conflictError && (
           <div className="p-4 bg-rose-50 border-2 border-rose-400 rounded-xl text-rose-900 text-xs shadow-md flex items-start gap-3">
@@ -900,423 +1225,413 @@ export default function EditDocumentPage() {
           </div>
         )}
 
-        {/* UNIFIED SINGLE-SHEET BOQ CARD */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          {/* Top Unified Strip */}
-          <div className="px-4 py-2.5 bg-slate-50/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-            <div className="flex items-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                {document.documentType === 'QUOTATION' ? 'QT' : 'BOQ'}
+        <div className="flex flex-col xl:flex-row gap-5 items-start">
+        {/* ONE SHEET: heading cells -> BOQ grid -> totals rows, in a single continuous card (same as the create page) */}
+        <div className="flex-1 min-w-0 w-full bg-white rounded-xl border border-slate-300 shadow-xs overflow-visible" data-testid="boq-sheet">
+          {/* Sheet bar: view tabs on the left, document method + import on the right */}
+          <div className="flex flex-wrap items-stretch justify-between gap-x-3 bg-[#f3f6f4] border-b border-slate-300 rounded-t-xl">
+            <div className="flex items-stretch">
+              <span className="inline-flex items-center gap-1.5 px-3 text-xs font-bold text-blue-800 border-r border-slate-300 font-mono">
+                <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                {targetRevCode}
               </span>
-              <div className="flex items-center bg-slate-200/60 p-0.5 rounded-lg ml-1">
-                <button
-                  type="button"
-                  onClick={() => setSheetTab('edit')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-bold transition ${
-                    sheetTab === 'edit'
-                      ? 'bg-white text-slate-900 shadow-2xs border-b-2 border-[#107c41]'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5 text-[#107c41]" />
-                  กรอกข้อมูล
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSheetTab('preview')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-bold transition ${
-                    sheetTab === 'preview'
-                      ? 'bg-white text-slate-900 shadow-2xs border-b-2 border-blue-600'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5 text-slate-500" />
-                  ดูหน้ากระดาษก่อนพิมพ์
-                </button>
-              </div>
+              {creationMode === 'table' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSheetView('edit')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border-b-2 transition ${
+                      sheetView === 'edit'
+                        ? 'border-[#107c41] text-[#107c41] bg-white'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    แก้ไขข้อมูล
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheetView('preview')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border-b-2 transition ${
+                      sheetView === 'preview'
+                        ? 'border-blue-600 text-blue-600 bg-white'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    ดูหน้ากระดาษก่อนพิมพ์
+                  </button>
+                </>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {sheetTab === 'edit' && creationMode === 'table' && (
-                <button
-                  type="button"
-                  onClick={() => setShowNotesColumn((v) => !v)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold transition ${
-                    showNotesColumn
-                      ? 'bg-amber-50 border-amber-300 text-amber-900'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {showNotesColumn ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  คอลัมน์โน้ตภายใน
-                </button>
+            <div className="flex flex-wrap items-center gap-2 px-2 py-1.5">
+              {creationMode === 'table' && sheetView === 'edit' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowInternalCol((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold border transition ${
+                      showInternalCol
+                        ? 'bg-slate-800 text-white border-slate-800'
+                        : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                    }`}
+                    title="แสดง/ซ่อนคอลัมน์โน้ตทดเลขท้ายแถว (ไม่พิมพ์ออก PDF)"
+                  >
+                    {showInternalCol ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    คอลัมน์โน้ตภายใน
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRefPanel((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold border transition ${
+                      showRefPanel
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                    }`}
+                    title="เปิด/พับแผงแปะรูปแชท LINE และโน้ตอ้างอิงภายใน (ไม่พิมพ์ออก PDF)"
+                  >
+                    {showRefPanel ? (
+                      <PanelRightClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <PanelRightOpen className="w-3.5 h-3.5" />
+                    )}
+                    <span>อ้างอิงภายใน</span>
+                    {internalRefImages.length > 0 && (
+                      <span className={`px-1.5 rounded-full text-[10px] font-bold ${showRefPanel ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-700'}`}>
+                        {internalRefImages.length}
+                      </span>
+                    )}
+                  </button>
+                </>
               )}
-
-              <button
-                type="button"
-                onClick={() => setShowInternalRef((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold transition ${
-                  showInternalRef
-                    ? 'bg-indigo-50 border-indigo-300 text-indigo-900'
-                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <PanelRightOpen className="w-3.5 h-3.5" />
-                อ้างอิงภายใน
-              </button>
-
-              <div className="inline-flex items-center bg-slate-200/70 p-0.5 rounded-lg border border-slate-300/70">
+              <div className="flex items-center bg-white p-0.5 rounded border border-slate-300 text-[11px] font-bold">
                 <button
                   type="button"
                   onClick={() => setCreationMode('table')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-bold transition ${
-                    creationMode === 'table'
-                      ? 'bg-[#107c41] text-white shadow-2xs'
-                      : 'text-slate-700 hover:text-slate-900'
+                  title="พิมพ์รายการและคำนวณราคาในตาราง"
+                  className={`px-2.5 py-1 rounded-sm flex items-center gap-1 transition ${
+                    creationMode === 'table' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Layers className="w-3.5 h-3.5" />
+                  <Layers className="w-3 h-3" />
                   ทำตารางในระบบ
                 </button>
                 <button
                   type="button"
                   onClick={() => setCreationMode('attachment')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-bold transition ${
-                    creationMode === 'attachment'
-                      ? 'bg-[#107c41] text-white shadow-2xs'
-                      : 'text-slate-700 hover:text-slate-900'
+                  title="สำหรับงานที่มีไฟล์ BOQ / สัญญาเดิมอยู่แล้ว"
+                  className={`px-2.5 py-1 rounded-sm flex items-center gap-1 transition ${
+                    creationMode === 'attachment' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Paperclip className="w-3.5 h-3.5" />
+                  <Paperclip className="w-3 h-3" />
                   แนบไฟล์เอกสารเดิม
                 </button>
               </div>
-
-              <div className="pl-2 border-l border-slate-300 text-xs font-bold text-slate-600 whitespace-nowrap">
-                ยอดสุทธิ{' '}
-                <span className="font-mono text-slate-900">
-                  ฿{(creationMode === 'attachment' ? Number(attachmentGrandTotal) || 0 : totals.grandTotal).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {creationMode === 'table' && (
+                <span className="text-[11px] text-slate-500 pl-1">
+                  ยอดสุทธิ{' '}
+                  <span className="font-mono font-bold text-slate-900">
+                    ฿{totals.grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                  </span>
                 </span>
-              </div>
+              )}
             </div>
           </div>
 
-          {/* Collapsible Internal Reference Drawer */}
-          {showInternalRef && sheetTab === 'edit' && (
-            <div className="px-4 py-3 bg-indigo-50/40 border-b border-indigo-200/70 space-y-3 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">สถานะเอกสาร</label>
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value)}
-                    className="w-full border border-slate-300 rounded-md px-2 py-1.5 bg-white text-xs font-medium"
-                  >
-                    <option value="DRAFT">ร่างเอกสาร (Draft)</option>
-                    <option value="IN_PROGRESS">กำลังจัดทำ (In Progress)</option>
-                    <option value="PENDING_REVIEW">รอตรวจสอบ (Review)</option>
-                    <option value="APPROVED">อนุมัติแล้ว (Approved)</option>
-                    <option value="SENT">ส่งลูกค้าแล้ว (Sent)</option>
-                    <option value="ACCEPTED">ลูกค้ารับราคา (Accepted)</option>
-                    <option value="REJECTED">ส่งกลับแก้ไข (Rejected)</option>
-                    <option value="CANCELLED">ยกเลิก (Cancelled)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">เลขผู้เสียภาษีลูกค้า</label>
-                  <input
-                    type="text"
-                    value={customerTaxId}
-                    onChange={(e) => setCustomerTaxId(e.target.value)}
-                    className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 bg-white text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">ยืนราคาถึงวันที่ (พ.ศ.)</label>
-                  <ThaiDateInput value={expiryDate} onChange={setExpiryDate} allowEmpty />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">ผู้จัดทำ</label>
-                    <input
-                      type="text"
-                      value={preparedBy}
-                      onChange={(e) => setPreparedBy(e.target.value)}
-                      className="w-full border border-slate-300 rounded-md px-2 py-1.5 bg-white text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">ผู้ตรวจสอบ</label>
-                    <input
-                      type="text"
-                      value={checkedBy}
-                      onChange={(e) => setCheckedBy(e.target.value)}
-                      className="w-full border border-slate-300 rounded-md px-2 py-1.5 bg-white text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-              {creationMode === 'table' && (
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-indigo-200/60">
-                  <button
-                    type="button"
-                    onClick={() => setShowTemplateModal(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-indigo-50 text-indigo-800 border border-indigo-200 font-semibold"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                    โหลดจาก Template
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Live Print Preview Tab */}
-          {sheetTab === 'preview' ? (
-            <QuotationLivePreview
-              company={companyInfo}
-              documentNumber={documentNumber}
-              revisionCode={nextRevCode}
-              title={title}
-              customerName={customerName}
-              customerAddress={customerAddress}
-              workingLocation={workingLocation}
-              attnName={attnName}
-              contactPerson={contactPerson}
-              contactPhone={contactPhone}
-              documentDate={documentDate}
-              categories={categories}
-              totals={totals}
-              contractYears={contractYears}
-              vatRate={vatRate}
-              notes={notes}
-              paymentTerms={paymentTerms}
-              revisionReason={revisionReason}
-              clientSignerName={clientSignerName}
-              clientSignatureUrl={clientSignatureUrl}
-              clientSignedDate={clientSignedDate}
-              approvedBy={approvedBy}
-              approvedSignatureUrl={approvedSignatureUrl}
-              tableStyle={tableStyle}
-              photoConfig={photoConfig}
+          {/* Heading cells + grid + totals stay mounted while the paper tab is open so nothing typed is lost */}
+          <div className={creationMode === 'table' && sheetView === 'preview' ? 'hidden' : ''}>
+            <SheetHeaderBlock
+              values={{
+                customerName,
+                customerAddress,
+                title,
+                workingLocation,
+                attnName,
+                documentNumber,
+                documentDate,
+                contactPerson,
+                contactPhone,
+              }}
+              onChange={handleSheetHeaderChange}
+              customers={customers}
+              selectedCustomerId={selectedCustomerId}
+              onPickCustomer={handleCustomerChange}
+              documentNumberPlaceholder="เช่น PP-69-001"
             />
-          ) : (
-            <>
-              {/* Compact 2-Column 5-Row Excel Header Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 border-b border-slate-200 text-xs">
-                <div className="lg:col-span-7 lg:border-r border-slate-200 divide-y divide-slate-200">
-                  <div className="flex items-center relative">
-                    <span className="w-24 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200">
-                      ลูกค้า :
-                    </span>
-                    <input
-                      type="text"
-                      value={customerName}
-                      onFocus={() => setShowCustomerDropdown(true)}
-                      onBlur={() => setTimeout(() => setShowCustomerDropdown(false), 180)}
-                      onChange={(e) => {
-                        setCustomerName(e.target.value);
-                        setShowCustomerDropdown(true);
-                      }}
-                      placeholder="พิมพ์ค้นหาชื่อลูกค้า หรือ บริษัทลูกค้า"
-                      className="flex-1 min-w-0 px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-blue-50/30"
-                    />
-                    <button
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setShowCustomerDropdown((v) => !v);
-                      }}
-                      className="px-2.5 py-2 text-slate-400 hover:text-slate-700 border-l border-slate-100"
-                    >
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    </button>
-                    {showCustomerDropdown && (
-                      <div className="absolute left-24 right-0 top-full z-40 mt-0.5 bg-white border border-slate-200 rounded-lg shadow-xl max-h-56 overflow-y-auto text-xs">
-                        {customers
-                          .filter((c) => !customerName.trim() || c.name.toLowerCase().includes(customerName.toLowerCase()))
-                          .slice(0, 12)
-                          .map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                handleCustomerChange(c.id);
-                                setShowCustomerDropdown(false);
-                              }}
-                              className="w-full text-left px-3 py-2 hover:bg-blue-50 border-b border-slate-100 last:border-0"
-                            >
-                              <div className="font-semibold text-slate-900">{c.name}</div>
-                              {c.address && <div className="text-[10px] text-slate-500 truncate">{c.address}</div>}
-                            </button>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center">
-                    <span className="w-24 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200">
-                      ที่อยู่ :
-                    </span>
-                    <input
-                      type="text"
-                      value={customerAddress}
-                      onChange={(e) => setCustomerAddress(e.target.value)}
-                      placeholder="ที่อยู่ / สาขา / ที่ตั้ง"
-                      className="flex-1 min-w-0 px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-blue-50/30"
-                    />
-                  </div>
-                  <div className="flex items-center">
-                    <span className="w-24 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200">
-                      ชื่องาน <span className="text-rose-500">*</span>
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:bg-blue-50/30"
-                    />
-                  </div>
-                  <div className="flex items-center">
-                    <span className="w-24 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200">
-                      สถานที่ :
-                    </span>
-                    <input
-                      type="text"
-                      value={workingLocation}
-                      onChange={(e) => setWorkingLocation(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:bg-blue-50/30"
-                    />
-                  </div>
-                  <div className="flex items-center">
-                    <span className="w-24 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200">
-                      เรียน :
-                    </span>
-                    <input
-                      type="text"
-                      value={attnName}
-                      onChange={(e) => setAttnName(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:bg-blue-50/30"
-                    />
-                  </div>
-                </div>
 
-                <div className="lg:col-span-5 divide-y divide-slate-200 border-t lg:border-t-0 border-slate-200">
-                  <div className="flex items-center">
-                    <span className="w-32 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200 uppercase text-[11px]">
-                      QUOTATION NO :
-                    </span>
-                    <input
-                      type="text"
-                      value={documentNumber}
-                      onChange={(e) => setDocumentNumber(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 bg-white font-mono font-bold text-slate-900 focus:outline-none focus:bg-blue-50/30"
-                    />
-                  </div>
-                  <div className="flex items-center">
-                    <span className="w-32 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200 uppercase text-[11px]">
-                      วันที่ / DATE :
-                    </span>
-                    <div className="flex-1 min-w-0 px-2 py-0.5">
-                      <ThaiDateInput value={documentDate} onChange={setDocumentDate} />
-                    </div>
-                  </div>
-                  <div className="flex items-center">
-                    <span className="w-32 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200 uppercase text-[11px]">
-                      CONTACT :
-                    </span>
-                    <input
-                      type="text"
-                      value={contactPerson}
-                      onChange={(e) => setContactPerson(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:bg-blue-50/30"
-                    />
-                  </div>
-                  <div className="flex items-center">
-                    <span className="w-32 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200">
-                      โทรศัพท์ :
-                    </span>
-                    <input
-                      type="text"
-                      value={contactPhone}
-                      onChange={(e) => setContactPhone(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 bg-white text-slate-900 focus:outline-none focus:bg-blue-50/30"
-                    />
-                  </div>
-                  <div className="flex items-center">
-                    <span className="w-32 px-3 py-2 bg-slate-50/70 font-bold text-slate-700 shrink-0 border-r border-slate-200">
-                      หน้า :
-                    </span>
-                    <span className="flex-1 px-3 py-2 text-slate-400 italic">
-                      ระบบใส่ให้ตอนพิมพ์
-                    </span>
-                  </div>
-                </div>
-              </div>
+            {creationMode === 'table' && (
+              <>
+                <ExcelBoqGrid
+                  rows={excelRows}
+                  onChange={handleExcelRowsChange}
+                  embedded
+                  showInternalNotes={showInternalCol}
+                />
+                <SheetTotalsBlock
+                  totals={totals}
+                  overheadType={overheadType}
+                  onOverheadTypeChange={setOverheadType}
+                  overheadRate={overheadRate}
+                  onOverheadRateChange={setOverheadRate}
+                  vatRate={vatRate}
+                  onVatRateChange={setVatRate}
+                  isVatIncluded={isVatIncluded}
+                  onIsVatIncludedChange={setIsVatIncluded}
+                  discountType={discountType}
+                  onDiscountTypeChange={setDiscountType}
+                  discountValue={discountValue}
+                  onDiscountValueChange={setDiscountValue}
+                />
+              </>
+            )}
+          </div>
 
-              {creationMode === 'table' ? (
-                <>
-                  <ExcelBoqGrid
-                    embedded
-                    showNotesColumn={showNotesColumn}
-                    rows={excelRows}
-                    onChange={handleExcelRowsChange}
-                    tableStyle={tableStyle}
-                    onTableStyleChange={setTableStyle}
-                  />
-                  <BoqInlineTotalsTable
-                    totals={totals}
-                    contractYears={contractYears}
-                    onContractYearsChange={setContractYears}
-                    discountType={discountType}
-                    onDiscountTypeChange={setDiscountType}
-                    discountValue={discountValue}
-                    onDiscountValueChange={setDiscountValue}
-                    overheadRate={overheadRate}
-                    onOverheadRateChange={setOverheadRate}
-                    vatRate={vatRate}
-                    onVatRateChange={setVatRate}
-                    isVatIncluded={isVatIncluded}
-                    onIsVatIncludedChange={setIsVatIncluded}
-                  />
-                </>
-              ) : (
-                <div className="p-6 space-y-5">
-                  <ReferenceAttachmentsCard
-                    attachments={attachments}
-                    canEdit={true}
-                    uploading={uploadingAttachment}
-                    onUploadFiles={handleUploadAttachments}
-                    onRemove={handleRemoveAttachment}
-                    onSetPrimary={handleSetPrimaryAttachment}
-                    title="แนบไฟล์เอกสารต้นฉบับ / สัญญาเดิม (สำหรับลง BOQ เก่า)"
-                  />
-                  <div className="max-w-md space-y-2">
-                    <label className="block text-xs font-bold text-slate-700">
-                      ยอดเงินรวมทั้งสิ้นตามเอกสารแนบ (บาท):
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        step="any"
-                        value={attachmentGrandTotal}
-                        onChange={(e) => setAttachmentGrandTotal(e.target.value === '' ? '' : Number(e.target.value))}
-                        className="w-full border-2 border-slate-300 rounded-lg pl-8 pr-4 py-2 text-sm font-mono font-bold focus:border-blue-600 focus:outline-none bg-white"
-                      />
-                      <span className="absolute left-3 top-2.5 font-bold text-slate-400">฿</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </>
+          {creationMode === 'table' && sheetView === 'preview' && (
+            <div className="bg-slate-200/70 p-4 overflow-x-auto" data-testid="sheet-paper-preview">
+              <QuotationPaper
+                document={previewDocument}
+                activeRev={previewRevision}
+                company={companySettings || undefined}
+              />
+            </div>
           )}
         </div>
 
-        {/* Supporting Sections below Unified Sheet */}
-        {sheetTab === 'edit' && creationMode === 'table' && (
+        {/* Internal-Only Reference Side Panel (never printed on PDF, auto-saves safely) */}
+        {sheetView === 'edit' && showRefPanel && (
+          <InternalReferencePanel
+            documentId={id}
+            items={internalRefImages}
+            onItemsChange={setInternalRefImages}
+            onClose={() => setShowRefPanel(false)}
+          />
+        )}
+        </div>
+
+        {/* Method 1: Original Document Attachment (Attachment Mode Only) */}
+        {creationMode === 'attachment' && (
+        <div className="bg-white p-5 rounded-xl border-2 border-blue-200/80 shadow-xs space-y-3 bg-gradient-to-r from-blue-50/50 via-white to-slate-50/40">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/60 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Paperclip className="w-4 h-4 text-white" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  แนบไฟล์เอกสารต้นฉบับ / สัญญาเดิม (PDF, Excel, ภาพสแกน)
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                    สำหรับลง BOQ เก่า
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  แนบไฟล์สัญญาเดิม ใบเสนอราคาเก่า หรือสเปกอ้างอิง เพื่อเก็บเป็นหลักฐานคู่กับเอกสารนี้ (ขนาดไฟล์ไม่เกิน 4 MB)
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
+                <Upload className="w-3.5 h-3.5" />
+                <span>
+                  {uploadingAttachment
+                    ? 'กำลังอัปโหลด...'
+                    : attachmentUrl
+                    ? 'เปลี่ยนไฟล์แนบ'
+                    : '+ แนบไฟล์ต้นฉบับ (PDF / Excel / Word / ภาพ ขนาดไม่เกิน 4 MB)'}
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,.png,.jpg,.jpeg,.webp"
+                  disabled={uploadingAttachment}
+                  onChange={handleAttachmentUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
+          {attachmentUrl ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-blue-50 rounded-xl border border-blue-200">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 truncate">
+                    {attachmentName || 'ไฟล์เอกสารต้นฉบับแนบ'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
+                    {attachmentSize ? (
+                      <span>
+                        {(attachmentSize / 1024 > 1024
+                          ? (attachmentSize / (1024 * 1024)).toFixed(2) + ' MB'
+                          : (attachmentSize / 1024).toFixed(1) + ' KB')}
+                      </span>
+                    ) : null}
+                    <span>• อัปโหลดเรียบร้อยแล้ว</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={attachmentUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-blue-700 border border-blue-200 text-xs font-semibold shadow-2xs transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  เปิดดูไฟล์
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachmentUrl('');
+                    setAttachmentName('');
+                    setAttachmentSize(null);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-semibold transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  ลบไฟล์
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="border border-dashed border-blue-300 rounded-xl p-4 bg-white/80 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <Paperclip className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-slate-800">
+                    ยังไม่ได้แนบไฟล์ต้นฉบับ (Optional)
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    รองรับไฟล์ PDF, Excel (.xlsx, .xls), Word (.docx), หรือรูปภาพสแกนสัญญาเดิม
+                  </div>
+                </div>
+              </div>
+              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold shadow-2xs transition">
+                <Upload className="w-3.5 h-3.5 text-slate-500" />
+                <span>{uploadingAttachment ? 'กำลังอัปโหลด...' : '+ เลือกไฟล์จากเครื่อง'}</span>
+                <input
+                  type="file"
+                  accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,.zip,.png,.jpg,.jpeg"
+                  disabled={uploadingAttachment}
+                  onChange={handleAttachmentUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+        )}
+
+        {/* Section: Grand Total Input for Attached Document */}
+        {creationMode === 'attachment' && (
+          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                <Coins className="w-4 h-4 text-emerald-600" />
+                ยอดเงินรวมมูลค่าโครงการตามเอกสารแนบ (Grand Total)
+              </h3>
+              <span className="text-xs text-slate-400">ระบุเพื่อใช้คำนวณในรายงานและ Dashboard</span>
+            </div>
+            <div className="max-w-md space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                ยอดเงินรวมทั้งสิ้น (บาท):
+              </label>
+              <div className="relative">
+                <input
+                  type="number"
+                  step="any"
+                  value={attachmentGrandTotal}
+                  onChange={(e) => setAttachmentGrandTotal(e.target.value === '' ? '' : Number(e.target.value))}
+                  placeholder="เช่น 150000 (หรือเว้นว่างไว้หากยังไม่สรุปยอด)"
+                  className="w-full border-2 border-slate-300 rounded-lg pl-8 pr-4 py-2 text-sm font-mono font-bold focus:border-blue-600 focus:outline-none bg-white"
+                />
+                <span className="absolute left-3 top-2.5 font-bold text-slate-400">฿</span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                * เมื่อบันทึก ระบบจะบันทึกเอกสารแนบพร้อมยอดเงินนี้ทันที โดยไม่ต้องกรอกตารางรายการซ้ำซ้อน
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Extra document details that are not part of the sheet heading (both document methods) */}
+        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
+          <h2 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2 flex items-center gap-2">
+            <Building className="w-4 h-4 text-blue-600" />
+            ข้อมูลเพิ่มเติมของเอกสาร
+          </h2>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">สถานะเอกสาร</label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs bg-white font-medium"
+              >
+                <option value="IN_PROGRESS">กำลังจัดทำ</option>
+                <option value="PENDING_REVIEW">รออนุมัติ</option>
+                <option value="RETURNED">ส่งกลับแก้ไข</option>
+                <option value="APPROVED">อนุมัติแล้ว</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                เลขประจำตัวผู้เสียภาษีของลูกค้า
+              </label>
+              <input
+                type="text"
+                value={customerTaxId}
+                onChange={(e) => setCustomerTaxId(e.target.value)}
+                placeholder="ถ้ามี..."
+                className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">ยืนราคาถึงวันที่</label>
+              <input
+                type="date"
+                value={expiryDate}
+                onChange={(e) => setExpiryDate(e.target.value)}
+                className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs bg-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">ผู้จัดทำ</label>
+              <input
+                type="text"
+                value={preparedBy}
+                onChange={(e) => setPreparedBy(e.target.value)}
+                className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs bg-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">ผู้ตรวจสอบ</label>
+              <input
+                type="text"
+                value={checkedBy}
+                onChange={(e) => setCheckedBy(e.target.value)}
+                className="w-full border border-slate-300 rounded px-2 py-1.5 text-xs bg-white"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Sections for Table Mode Only */}
+        {creationMode === 'table' && (
           <>
+
 
         {/* Commercial Terms */}
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
@@ -1324,7 +1639,7 @@ export default function EditDocumentPage() {
             เงื่อนไขทางการค้าและหมายเหตุท้ายเอกสาร
           </h2>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 ระยะเวลาดำเนินงาน
@@ -1333,7 +1648,8 @@ export default function EditDocumentPage() {
                 type="text"
                 value={executionDuration}
                 onChange={(e) => setExecutionDuration(e.target.value)}
-                className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white"
+                placeholder="เช่น 45 วัน นับจากได้รับหนังสือแจ้งเริ่มงาน"
+                className="w-full border border-slate-300 rounded px-2.5 py-2 text-xs bg-white"
               />
             </div>
             <div>
@@ -1344,20 +1660,23 @@ export default function EditDocumentPage() {
                 type="text"
                 value={warrantyDuration}
                 onChange={(e) => setWarrantyDuration(e.target.value)}
-                className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white"
+                placeholder="เช่น 1 ปี นับจากวันส่งมอบงาน"
+                className="w-full border border-slate-300 rounded px-2.5 py-2 text-xs bg-white"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                เงื่อนไขการชำระเงิน
-              </label>
-              <textarea
-                rows={3}
-                value={paymentTerms}
-                onChange={(e) => setPaymentTerms(e.target.value)}
-                className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white"
-              />
-            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              เงื่อนไขการชำระเงิน <span className="text-slate-400 font-normal">(สามารถพิมพ์หลายบรรทัด ระบุแบ่งจ่ายงวด 1, งวด 2, งวด 3 ได้)</span>
+            </label>
+            <textarea
+              rows={3}
+              value={paymentTerms}
+              onChange={(e) => setPaymentTerms(e.target.value)}
+              placeholder={"เช่น\n- งวดที่ 1: มัดจำ 30% เมื่อลงนามสัญญา\n- งวดที่ 2: ชำระ 40% เมื่องานคืบหน้า 50%\n- งวดที่ 3: ชำระ 30% หลังส่งมอบงานเสร็จสมบูรณ์"}
+              className="w-full border border-slate-300 rounded-lg p-2.5 text-xs bg-white font-sans leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"
+            />
           </div>
 
           <div>
@@ -1366,7 +1685,8 @@ export default function EditDocumentPage() {
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full border border-slate-300 rounded p-2 text-xs bg-white"
+              placeholder="ระบุข้อกำหนดเพิ่มเติม..."
+              className="w-full border border-slate-300 rounded-lg p-2.5 text-xs bg-white font-sans leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"
             />
           </div>
         </div>
@@ -1404,8 +1724,13 @@ export default function EditDocumentPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่ตกลงรับราคา (พ.ศ.)</label>
-                <ThaiDateInput value={clientSignedDate} onChange={setClientSignedDate} allowEmpty />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่ตกลงรับราคา</label>
+                <input
+                  type="date"
+                  value={clientSignedDate}
+                  onChange={(e) => setClientSignedDate(e.target.value)}
+                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white font-mono focus:outline-none"
+                />
               </div>
 
               <div>
@@ -1511,8 +1836,13 @@ export default function EditDocumentPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่เสนอราคา (พ.ศ.)</label>
-                <ThaiDateInput value={preparedDate} onChange={setPreparedDate} allowEmpty />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่เสนอราคา</label>
+                <input
+                  type="date"
+                  value={preparedDate}
+                  onChange={(e) => setPreparedDate(e.target.value)}
+                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white font-mono focus:outline-none"
+                />
               </div>
 
               <div>
@@ -1618,8 +1948,13 @@ export default function EditDocumentPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่อนุมัติ (พ.ศ.)</label>
-                <ThaiDateInput value={approvedDate} onChange={setApprovedDate} allowEmpty />
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">วันที่อนุมัติ</label>
+                <input
+                  type="date"
+                  value={approvedDate}
+                  onChange={(e) => setApprovedDate(e.target.value)}
+                  className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs bg-white font-mono focus:outline-none"
+                />
               </div>
 
               <div>
@@ -1706,18 +2041,9 @@ export default function EditDocumentPage() {
             </div>
           </div>
 
-          {/* Grouped Site Photos Section with per-page control, page placement, inline captions & drawing */}
-          <SitePhotoSectionsEditor config={photoConfig} onChange={setPhotoConfig} />
+          {/* Photo attachment section (Page Board + Drawing Markup) */}
+          <PhotoPageBoard pages={sitePhotoPages} onChange={setSitePhotoPages} />
         </div>
-
-        <ReferenceAttachmentsCard
-          attachments={attachments}
-          canEdit={true}
-          uploading={uploadingAttachment}
-          onUploadFiles={handleUploadAttachments}
-          onRemove={handleRemoveAttachment}
-          onSetPrimary={handleSetPrimaryAttachment}
-        />
         </>
         )}
 
@@ -1727,15 +2053,17 @@ export default function EditDocumentPage() {
             <div>
               <h4 className="font-bold text-sm text-slate-800 flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />
-                เลือกปลายทางของการบันทึก ({nextRevCode})
+                เลือกปลายทางของการบันทึก ({targetRevCode})
               </h4>
               <p className="text-xs text-slate-500 mt-0.5">
-                สามารถส่งเข้ากระบวนการรออนุมัติ (ไปแท็บรอ Approve) หรือบันทึกเก็บเป็นเอกสารที่อนุมัติแล้วทันที
+                {isDraftEdit
+                  ? `ยังเป็นฉบับร่าง — จะอัปเดตลงใน ${currentRevCode} เดิม (ไม่รัน Rev ใหม่)`
+                  : 'สามารถส่งเข้ากระบวนการรออนุมัติ (ไปแท็บรอ Approve) หรือบันทึกเก็บเป็นเอกสารที่อนุมัติแล้วทันที'}
               </p>
             </div>
-            {attachments.length > 0 && (
-              <div className="text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
-                <span>📎 แนบไฟล์อ้างอิงแล้ว {attachments.length} ไฟล์</span>
+            {attachmentUrl && (
+              <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                <span>📎 มีไฟล์แนบ BOQ: แนะนำให้เลือก "บันทึกส่งรออนุมัติ"</span>
               </div>
             )}
           </div>
@@ -1750,12 +2078,12 @@ export default function EditDocumentPage() {
 
             <button
               type="button"
-              onClick={() => handleSaveAction('DRAFT')}
+              onClick={() => handleSaveAction('IN_PROGRESS')}
               disabled={saving}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs md:text-sm font-bold shadow-2xs disabled:opacity-50 transition cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs md:text-sm font-bold border border-slate-300 shadow-sm disabled:opacity-50 transition cursor-pointer"
             >
-              <Save className="w-4 h-4" />
-              {saving ? 'กำลังบันทึก...' : `บันทึกร่าง (${nextRevCode})`}
+              <span>💾</span>
+              {saving ? 'กำลังบันทึก...' : isDraftEdit ? 'บันทึกร่าง' : `บันทึกร่าง (${targetRevCode})`}
             </button>
 
             <button
@@ -1764,8 +2092,8 @@ export default function EditDocumentPage() {
               disabled={saving}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs md:text-sm font-bold shadow-md disabled:opacity-50 transition cursor-pointer"
             >
-              <Send className="w-4 h-4" />
-              {saving ? 'กำลังบันทึก...' : `ส่งรออนุมัติ (${nextRevCode})`}
+              <span>📨</span>
+              {saving ? 'กำลังบันทึก...' : `บันทึกส่งรออนุมัติ (${targetRevCode})`}
             </button>
 
             <button
@@ -1775,7 +2103,7 @@ export default function EditDocumentPage() {
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs md:text-sm font-bold shadow-md disabled:opacity-50 transition cursor-pointer"
             >
               <Save className="w-4 h-4" />
-              {saving ? 'กำลังบันทึก...' : `อนุมัติทันที (${nextRevCode})`}
+              {saving ? 'กำลังบันทึก...' : `บันทึกและอนุมัติทันที (${targetRevCode})`}
             </button>
           </div>
         </div>
@@ -1868,7 +2196,7 @@ export default function EditDocumentPage() {
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
                 <FolderKanban className="w-4 h-4 text-indigo-600" />
-                สร้างโครงการใหม่สำหรับลูกค้านี้
+                สร้างโครงการใหม่สำหรับโรงพยาบาลนี้
               </h3>
               <button
                 type="button"
@@ -1889,7 +2217,7 @@ export default function EditDocumentPage() {
                   required
                   value={newProjectName}
                   onChange={(e) => setNewProjectName(e.target.value)}
-                  placeholder="เช่น โครงการรีโนเวทบ้านพักอาศัย"
+                  placeholder="เช่น โครงการระบบปรับอากาศตึกอุบัติเหตุ"
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   autoFocus
                 />
@@ -1903,14 +2231,14 @@ export default function EditDocumentPage() {
                   type="text"
                   value={newProjectCode}
                   onChange={(e) => setNewProjectCode(e.target.value)}
-                  placeholder="เช่น PJ-69-005"
+                  placeholder="เช่น PJ-67-005"
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 />
               </div>
 
               {customerName && (
                 <div className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                  ลูกค้า: <strong className="text-slate-800">{customerName}</strong>
+                  โรงพยาบาล / ลูกค้า: <strong className="text-slate-800">{customerName}</strong>
                 </div>
               )}
 
@@ -1941,6 +2269,14 @@ export default function EditDocumentPage() {
         title={signModalConfig.title}
         onClose={() => setSignModalConfig((prev) => ({ ...prev, isOpen: false }))}
         onSave={signModalConfig.onSave}
+      />
+
+      {/* Excel Import Modal */}
+      <ExcelImportModal
+        isOpen={showExcelModal}
+        onClose={() => setShowExcelModal(false)}
+        onImport={handleImportExcelItems}
+        categories={categories.map((c) => ({ name: c.name }))}
       />
     </div>
   );

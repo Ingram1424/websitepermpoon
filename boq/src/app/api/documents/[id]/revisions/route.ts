@@ -4,10 +4,9 @@ import { getCurrentUser } from '@/lib/auth';
 import { calculateDocumentTotals, thaiBahtText } from '@/lib/calculations';
 import { recordAuditLog } from '@/lib/audit';
 import { parseOptionalDate } from '@/lib/dateUtils';
-import { canManageDocuments } from '@/lib/roles';
-import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
-import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
-import { parseBoqRowStyle, parseBoqTableStyle, serializeBoqRowStyle, serializeBoqTableStyle } from '@/lib/boqStyleUtils';
+import { serializeCategoriesCellStyles } from '@/lib/cellStyles';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(
   request: Request,
@@ -20,14 +19,6 @@ export async function GET(
     }
 
     const { id } = params;
-    const document = await prisma.document.findFirst({
-      where: { id, ...documentAccessWhere(currentUser) },
-      select: { id: true },
-    });
-    if (!document) {
-      return NextResponse.json({ error: 'ไม่พบเอกสารนี้ในระบบ' }, { status: 404 });
-    }
-
     const revisions = await prisma.documentRevision.findMany({
       where: { documentId: id },
       orderBy: { revisionNumber: 'desc' },
@@ -42,7 +33,7 @@ export async function GET(
       },
     });
 
-    return NextResponse.json({ revisions: redactFinancialData(revisions, currentUser.role) });
+    return NextResponse.json({ revisions });
   } catch (error) {
     console.error('Fetch revisions error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการโหลดประวัติ Revision' }, { status: 500 });
@@ -57,9 +48,6 @@ export async function POST(
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (!canManageDocuments(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สร้าง Revision ได้' }, { status: 403 });
     }
 
     const { id } = params;
@@ -86,6 +74,7 @@ export async function POST(
       paymentTerms,
       executionDuration,
       warrantyDuration,
+      overheadType,
       overheadRate,
       attnName,
       contactPerson,
@@ -99,7 +88,6 @@ export async function POST(
       attachmentUrl,
       attachmentName,
       attachmentSize,
-      contractYears,
       grandTotal,
     } = body;
 
@@ -162,7 +150,6 @@ export async function POST(
     } else {
       categoriesToSave = baseRevision.categories.map((cat) => ({
         name: cat.name,
-        styleJson: cat.styleJson,
         items: cat.items.map((it) => ({
           itemNo: it.itemNo,
           description: it.description,
@@ -174,7 +161,6 @@ export async function POST(
           unitPrice: it.unitPrice,
           amount: it.amount,
           notes: it.notes,
-          styleJson: it.styleJson,
         })),
       }));
     }
@@ -220,11 +206,8 @@ export async function POST(
     const activeIsVatIncluded = isVatIncluded !== undefined ? Boolean(isVatIncluded) : baseRevision.isVatIncluded;
     const activeDiscountType = discountType || baseRevision.discountType;
     const activeDiscountValue = discountValue !== undefined ? Number(discountValue) : baseRevision.discountValue;
-    const activeOverheadRate = overheadRate !== undefined ? Number(overheadRate) : (baseRevision.overheadRate || 10.0);
-    const activeContractYears = Math.min(
-      99,
-      Math.max(1, Math.floor(Number(contractYears !== undefined ? contractYears : (baseRevision.contractYears ?? 1)) || 1))
-    );
+    const activeOverheadType = (overheadType !== undefined ? overheadType : baseRevision.overheadType) === 'AMOUNT' ? 'AMOUNT' : 'PERCENT';
+    const activeOverheadRate = overheadRate !== undefined ? Number(overheadRate) : (baseRevision.overheadRate ?? 10.0);
 
     const totals = calculateDocumentTotals({
       items: flatItems,
@@ -232,24 +215,13 @@ export async function POST(
       isVatIncluded: activeIsVatIncluded,
       discountType: activeDiscountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
       discountValue: activeDiscountValue,
+      overheadType: activeOverheadType,
       overheadRate: activeOverheadRate,
-      contractYears: activeContractYears,
     });
 
     const isOverrideGrandTotal = categoriesToSave.length === 0 && grandTotal !== undefined;
     const finalGrandTotal = isOverrideGrandTotal ? (Number(grandTotal) || 0) : totals.grandTotal;
     const finalThaiBahtText = isOverrideGrandTotal ? thaiBahtText(finalGrandTotal) : totals.thaiBahtText;
-
-    const hasAttachmentPayload =
-      body.attachments !== undefined ||
-      body.attachmentsJson !== undefined ||
-      attachmentUrl !== undefined ||
-      attachmentName !== undefined ||
-      attachmentSize !== undefined;
-    const normalizedAtt = normalizeAttachmentFields(
-      hasAttachmentPayload ? body : {},
-      baseRevision
-    );
 
     const newRev = await prisma.$transaction(async (tx) => {
       // Mark all previous revisions as isLatest = false
@@ -288,15 +260,14 @@ export async function POST(
           paymentTerms: paymentTerms !== undefined ? paymentTerms : baseRevision.paymentTerms,
           executionDuration: executionDuration !== undefined ? executionDuration : baseRevision.executionDuration,
           warrantyDuration: warrantyDuration !== undefined ? warrantyDuration : baseRevision.warrantyDuration,
-          attachmentUrl: normalizedAtt.attachmentUrl,
-          attachmentName: normalizedAtt.attachmentName,
-          attachmentSize: normalizedAtt.attachmentSize,
-          attachmentsJson: normalizedAtt.attachmentsJson,
-          contractYears: activeContractYears,
+          attachmentUrl: attachmentUrl !== undefined ? (attachmentUrl ? attachmentUrl.trim() : null) : baseRevision.attachmentUrl,
+          attachmentName: attachmentName !== undefined ? (attachmentName ? attachmentName.trim() : null) : baseRevision.attachmentName,
+          attachmentSize: attachmentSize !== undefined ? (attachmentSize || null) : baseRevision.attachmentSize,
           vatRate: activeVatRate,
           isVatIncluded: activeIsVatIncluded,
           discountType: activeDiscountType,
           discountValue: activeDiscountValue,
+          overheadType: activeOverheadType,
           overheadRate: activeOverheadRate,
           overheadAmount: totals.overheadAmount,
           subtotal: totals.subtotal,
@@ -305,10 +276,9 @@ export async function POST(
           vatAmount: totals.vatAmount,
           grandTotal: finalGrandTotal,
           thaiBahtText: finalThaiBahtText,
-          tableStyleJson:
-            body.tableStyleJson !== undefined
-              ? serializeBoqTableStyle(parseBoqTableStyle(body.tableStyleJson))
-              : baseRevision.tableStyleJson,
+          snapshotData: categories
+            ? serializeCategoriesCellStyles(categoriesToSave)
+            : baseRevision.snapshotData,
           createdById: currentUser.userId,
         },
       });
@@ -317,15 +287,14 @@ export async function POST(
         const catData = categoriesToSave[cIdx];
         const catItems = catData.items || [];
         let catSubtotal = 0;
-        const catStyleJson = serializeBoqRowStyle(parseBoqRowStyle(catData.styleJson));
 
         const category = await tx.boqCategory.create({
           data: {
             revisionId: createdRev.id,
+            itemCode: catData.itemCode !== undefined ? catData.itemCode : null,
             name: catData.name || `หมวดงานที่ ${cIdx + 1}`,
             orderIndex: cIdx,
             subtotal: 0,
-            styleJson: catStyleJson,
           },
         });
 
@@ -345,16 +314,16 @@ export async function POST(
           }
 
           catSubtotal += amt;
-          const itemStyleJson = serializeBoqRowStyle(parseBoqRowStyle(item.styleJson));
 
           await tx.boqItem.create({
             data: {
               revisionId: createdRev.id,
               categoryId: category.id,
               itemNo: item.itemNo || iIdx + 1,
+              itemCode: item.itemCode !== undefined ? item.itemCode : null,
               description: item.description || '',
               specification: item.specification || null,
-              unit: item.unit || 'งาน',
+              unit: item.unit !== undefined && item.unit !== null ? String(item.unit).trim() : '',
               quantity: qty,
               materialPrice: matPrice,
               materialAmount: matAmt,
@@ -363,7 +332,6 @@ export async function POST(
               unitPrice: unitPrice,
               amount: amt,
               notes: item.notes || null,
-              styleJson: itemStyleJson,
               orderIndex: iIdx,
             },
           });
@@ -375,6 +343,7 @@ export async function POST(
         });
       }
 
+      const nextStatus = status || 'PENDING_REVIEW';
       // Update parent document pointer & increment version
       await tx.document.update({
         where: { id },
@@ -383,7 +352,14 @@ export async function POST(
           latestRevisionCode: nextRevCode,
           version: { increment: 1 },
           updatedById: currentUser.userId,
-          status: status || 'PENDING_REVIEW',
+          status: nextStatus,
+          ...(nextStatus !== 'RETURNED'
+            ? {
+                returnReason: null,
+                returnedByName: null,
+                returnedAt: null,
+              }
+            : {}),
         },
       });
 

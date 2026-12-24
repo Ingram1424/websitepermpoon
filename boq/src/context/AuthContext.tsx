@@ -8,8 +8,7 @@ export interface AuthUser {
   username: string;
   name: string;
   role: string;
-  email: string;
-  customerId?: string | null;
+  email?: string | null;
 }
 
 interface AuthContextType {
@@ -28,15 +27,9 @@ const AuthContext = createContext<AuthContextType>({
   refreshUser: async () => {},
 });
 
-export function AuthProvider({
-  children,
-  initialUser = null,
-}: {
-  children: React.ReactNode;
-  initialUser?: AuthUser | null;
-}) {
-  const [user, setUser] = useState<AuthUser | null>(initialUser);
-  const [loading, setLoading] = useState(initialUser === null);
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -45,22 +38,14 @@ export function AuthProvider({
       const res = await fetch('/api/auth/me');
       if (res.ok) {
         const data = await res.json();
-        const nextUser = data.user as AuthUser | null;
-        setUser((prev) => {
-          if (
-            prev &&
-            nextUser &&
-            prev.id === nextUser.id &&
-            prev.username === nextUser.username &&
-            prev.name === nextUser.name &&
-            prev.role === nextUser.role &&
-            prev.email === nextUser.email &&
-            (prev.customerId ?? null) === (nextUser.customerId ?? null)
-          ) {
-            return prev;
-          }
-          return nextUser;
-        });
+        if (data.user) {
+          setUser({
+            ...data.user,
+            id: data.user.id || data.user.userId,
+          });
+        } else {
+          setUser(null);
+        }
       } else {
         setUser(null);
       }
@@ -72,17 +57,7 @@ export function AuthProvider({
   };
 
   useEffect(() => {
-    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-    if (initialUser && pathname !== '/' && pathname !== '/login' && nav?.type === 'reload') {
-      window.location.replace('/');
-      return;
-    }
-    if (initialUser !== null || pathname === '/login') {
-      setLoading(false);
-      return;
-    }
     fetchCurrentUser();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const login = async (username: string, password: string) => {

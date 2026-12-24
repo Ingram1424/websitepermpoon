@@ -12,11 +12,6 @@ import {
   Plus,
   HelpCircle,
 } from 'lucide-react';
-import {
-  parseXlsxFile,
-  type ParsedXlsxCategory,
-  type ParsedXlsxMetadata,
-} from '@/lib/xlsxReader';
 
 export interface ImportedBoqItem {
   itemNo: number;
@@ -38,11 +33,6 @@ interface ExcelImportModalProps {
   onClose: () => void;
   categories: { name: string }[];
   onImport: (items: ImportedBoqItem[], targetCategoryIndex: number, newCategoryName?: string) => void;
-  onImportWorkbook?: (
-    importedCategories: ParsedXlsxCategory[],
-    metadata: ParsedXlsxMetadata,
-    applyMetadata: boolean
-  ) => void;
 }
 
 export function ExcelImportModal({
@@ -50,17 +40,11 @@ export function ExcelImportModal({
   onClose,
   categories,
   onImport,
-  onImportWorkbook,
 }: ExcelImportModalProps) {
   const [rawText, setRawText] = useState('');
   const [targetCategory, setTargetCategory] = useState<string>('0');
   const [newCatName, setNewCatName] = useState('');
   const [parsedRows, setParsedRows] = useState<any[]>([]);
-  const [xlsxCategories, setXlsxCategories] = useState<ParsedXlsxCategory[] | null>(null);
-  const [xlsxMetadata, setXlsxMetadata] = useState<ParsedXlsxMetadata | null>(null);
-  const [applyMetadata, setApplyMetadata] = useState(true);
-  const [xlsxFileName, setXlsxFileName] = useState<string>('');
-  const [isParsingFile, setIsParsingFile] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -190,38 +174,10 @@ export function ExcelImportModal({
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const inputEl = e.currentTarget;
-    const file = inputEl.files?.[0];
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
     if (!file) return;
 
-    if (/\.xlsx$/i.test(file.name)) {
-      setIsParsingFile(true);
-      try {
-        const buffer = await file.arrayBuffer();
-        const parsed = await parseXlsxFile(buffer);
-        setXlsxFileName(file.name);
-        setXlsxCategories(parsed.categories.length > 0 ? parsed.categories : null);
-        setXlsxMetadata(parsed.metadata);
-        setParsedRows(parsed.items);
-        setPreviewError(
-          parsed.items.length === 0 && parsed.categories.length === 0
-            ? 'ไม่พบรายการงานในไฟล์ Excel นี้ กรุณาตรวจสอบหัวตารางในชีตแรก'
-            : null
-        );
-      } catch (err: any) {
-        setPreviewError(err?.message || 'ไม่สามารถอ่านไฟล์ .xlsx ได้');
-      } finally {
-        setIsParsingFile(false);
-        inputEl.value = '';
-      }
-      return;
-    }
-
-    setXlsxFileName('');
-    setXlsxCategories(null);
-    setXlsxMetadata(null);
-    setIsParsingFile(true);
     const reader = new FileReader();
     reader.onload = (event) => {
       const text = event.target?.result as string;
@@ -229,22 +185,12 @@ export function ExcelImportModal({
         setRawText(text);
         parseData(text);
       }
-      setIsParsingFile(false);
-      inputEl.value = '';
-    };
-    reader.onerror = () => {
-      setIsParsingFile(false);
-      inputEl.value = '';
     };
     reader.readAsText(file);
+    e.target.value = '';
   };
 
   const handleApply = () => {
-    if (xlsxCategories && xlsxCategories.length > 0 && onImportWorkbook) {
-      onImportWorkbook(xlsxCategories, xlsxMetadata || {}, applyMetadata);
-      onClose();
-      return;
-    }
     if (parsedRows.length === 0) {
       alert('ไม่พบรายการที่สามารถนำเข้าได้');
       return;
@@ -265,10 +211,10 @@ export function ExcelImportModal({
 
   const pasteSample = () => {
     const sample = `ลำดับ\tรายการงาน\tรายละเอียด/สเปค\tจำนวน\tหน่วย\tราคาวัสดุ\tค่าแรง\tราคารวม
-1\tงานรื้อถอนและขนทิ้ง\tรื้อกระเบื้องและสุขภัณฑ์เดิม\t1\tงาน\t0\t8000\t8000
-2\tงานเดินท่อประปา PVC\tท่อ PVC ชั้น 8.5 ขนาด 1/2 นิ้ว\t20\tเมตร\t120\t80\t4000
-3\tงานปูกระเบื้องพื้นและผนัง\tกระเบื้องเซรามิก 30x60 ซม.\t25\tตร.ม.\t450\t350\t20000
-4\tงานติดตั้งสุขภัณฑ์และทดสอบระบบ\tตรวจเช็กน้ำรั่วและแรงดันน้ำ\t1\tงาน\t0\t3000\t3000`;
+1\tงานจัดหาและติดตั้งเครื่องปรับอากาศ VRV\tDaikin ขนาด 38,000 BTU\t2\tเครื่อง\t45000\t5000\t100000
+2\tงานเดินท่อน้ำยาและฉนวนหุ้มท่อ\tท่อทองแดงหนา 0.81 มม.\t30\tเมตร\t650\t250\t27000
+3\tงานติดตั้งชุดควบคุมอุณหภูมิดิจิทัล\tระบบตรวจจับแจ้งเตือนแม่นยำสูง\t1\tชุด\t12500\t1500\t14000
+4\tงานทดสอบและส่งมอบงานระบบ\tตรวจเช็คลมรั่วและแรงดันน้ำยา\t1\tงาน\t0\t5000\t5000`;
     setRawText(sample);
     parseData(sample);
   };
@@ -287,7 +233,7 @@ export function ExcelImportModal({
                 นำเข้าข้อมูลจาก Excel / สเปรดชีต (Import to BOQ)
               </h3>
               <p className="text-[11px] text-slate-500">
-                เลือกไฟล์ <strong>.xlsx</strong> ของ Excel ได้โดยตรง หรือก๊อปปี้แถว / อัปโหลด CSV เพื่อเข้าตาราง BOQ อัตโนมัติ
+                ก๊อปปี้แถวจาก Excel มาวาง หรือเลือกไฟล์ CSV/TSV เพื่อแตกเข้าตาราง BOQ อัตโนมัติ
               </p>
             </div>
           </div>
@@ -349,19 +295,12 @@ export function ExcelImportModal({
                 >
                   ลองใส่ข้อมูลตัวอย่าง
                 </button>
-                <label
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold text-[11px] transition shadow-2xs ${
-                    isParsingFile
-                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed opacity-70'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
-                  }`}
-                >
+                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer border border-slate-300 text-[11px] transition">
                   <Upload className="w-3.5 h-3.5" />
-                  {isParsingFile ? 'กำลังอ่านไฟล์...' : 'เลือกไฟล์ .XLSX / .CSV'}
+                  หรือเลือกไฟล์ .CSV
                   <input
                     type="file"
-                    accept=".xlsx,.csv,.tsv,.txt"
-                    disabled={isParsingFile}
+                    accept=".csv,.tsv,.txt"
                     className="hidden"
                     onChange={handleFileUpload}
                   />
@@ -369,40 +308,10 @@ export function ExcelImportModal({
               </div>
             </div>
 
-            {xlsxFileName && xlsxCategories && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-emerald-900">
-                    อ่านไฟล์ {xlsxFileName} สำเร็จ: พบ {xlsxCategories.length} หมวดงาน ({parsedRows.length} รายการ)
-                  </span>
-                  {xlsxMetadata && (xlsxMetadata.customerName || xlsxMetadata.title) && (
-                    <label className="inline-flex items-center gap-1.5 font-semibold text-emerald-800 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={applyMetadata}
-                        onChange={(e) => setApplyMetadata(e.target.checked)}
-                        className="rounded border-emerald-400"
-                      />
-                      <span>เติมหัวเอกสาร (ลูกค้า / ชื่องาน / หมายเหตุ) ลงฟอร์มด้วย</span>
-                    </label>
-                  )}
-                </div>
-                {xlsxMetadata?.customerName && (
-                  <div className="text-[11px] text-emerald-800">
-                    ลูกค้า: <strong>{xlsxMetadata.customerName}</strong>
-                    {xlsxMetadata.title ? ` · ชื่องาน: ${xlsxMetadata.title}` : ''}
-                  </div>
-                )}
-              </div>
-            )}
-
             <textarea
               rows={4}
               value={rawText}
               onChange={(e) => {
-                setXlsxFileName('');
-                setXlsxCategories(null);
-                setXlsxMetadata(null);
                 setRawText(e.target.value);
                 parseData(e.target.value);
               }}
@@ -490,7 +399,7 @@ export function ExcelImportModal({
             <button
               type="button"
               onClick={handleApply}
-              disabled={parsedRows.length === 0 || isParsingFile}
+              disabled={parsedRows.length === 0}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs disabled:opacity-50 transition"
             >
               <Check className="w-4 h-4" />

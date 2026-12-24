@@ -4,7 +4,6 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
-import { canManageDocuments, canViewAllDocumentTypes } from '@/lib/roles';
 import { FileCode2, Plus, Layers, Eye, Sparkles, X } from 'lucide-react';
 import Link from 'next/link';
 
@@ -20,12 +19,11 @@ export default function TemplatesPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('งานรีโนเวท');
+  const [category, setCategory] = useState('งานระบบปรับอากาศ');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) router.push('/login');
-    else if (user && !canViewAllDocumentTypes(user.role)) router.replace('/');
   }, [user, loading, router]);
 
   const loadTemplates = async () => {
@@ -42,7 +40,7 @@ export default function TemplatesPage() {
   };
 
   useEffect(() => {
-    if (user && canViewAllDocumentTypes(user.role)) loadTemplates();
+    if (user) loadTemplates();
   }, [user]);
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -85,9 +83,7 @@ export default function TemplatesPage() {
     }
   };
 
-  if (loading || !user || !canViewAllDocumentTypes(user.role)) return <div className="p-8 text-center text-slate-400">กำลังโหลด...</div>;
-
-  const canManage = canManageDocuments(user.role);
+  if (loading || !user) return <div className="p-8 text-center text-slate-400">กำลังโหลด...</div>;
 
   return (
     <div className="flex-1 flex flex-col">
@@ -95,15 +91,13 @@ export default function TemplatesPage() {
         title="เทมเพลตมาตรฐาน (BOQ Templates)"
         subtitle="ชุดรายการงานและสเปคมาตรฐานสำหรับดึงไปใช้งานในใบเสนอราคาได้อย่างรวดเร็ว"
         actions={
-          canManage ? (
-            <button
-              onClick={() => setShowCreateModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              สร้าง Template ใหม่
-            </button>
-          ) : undefined
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            สร้าง Template ใหม่
+          </button>
         }
       />
 
@@ -174,7 +168,7 @@ export default function TemplatesPage() {
 
       {/* Preview Modal */}
       {selectedTemplate && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full p-6 border border-slate-200 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
               <div>
@@ -236,23 +230,21 @@ export default function TemplatesPage() {
               })()}
             </div>
 
-            {canManage && (
-              <div className="pt-4 border-t border-slate-100 flex justify-end">
-                <Link
-                  href="/documents/new"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded text-xs"
-                >
-                  ไปหน้าสร้างเอกสารเพื่อใช้งาน
-                </Link>
-              </div>
-            )}
+            <div className="pt-4 border-t border-slate-100 flex justify-end">
+              <Link
+                href="/documents/new"
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded text-xs"
+              >
+                ไปหน้าสร้างเอกสารเพื่อใช้งาน
+              </Link>
+            </div>
           </div>
         </div>
       )}
 
       {/* Create Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
               <h3 className="font-bold text-sm text-slate-900">สร้าง Template ใหม่</h3>
@@ -286,12 +278,11 @@ export default function TemplatesPage() {
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full border border-slate-300 rounded p-2 bg-white"
                 >
-                  <option value="งานรีโนเวท">งานรีโนเวท / ปรับปรุงอาคาร</option>
-                  <option value="งานก่อสร้าง">งานก่อสร้างบ้านและอาคาร</option>
-                  <option value="งานตกแต่งภายใน">งานตกแต่งภายใน</option>
-                  <option value="งานต่อเติม">งานต่อเติม</option>
-                  <option value="งานระบบประปาและสุขาภิบาล">งานระบบประปาและสุขาภิบาล</option>
-                  <option value="งานซ่อมแซมและบำรุงรักษา">งานซ่อมแซมและบำรุงรักษา</option>
+                  <option value="งานระบบปรับอากาศ">งานระบบปรับอากาศ (HVAC)</option>
+                  <option value="งานระบบไฟฟ้า">งานระบบไฟฟ้าและสื่อสาร (Electrical)</option>
+                  <option value="งานระบบประปาและสุขาภิบาล">งานระบบประปาและสุขาภิบาล (Plumbing)</option>
+                  <option value="งานซ่อมแซมและบำรุงรักษา">งานซ่อมแซมและบำรุงรักษา (Maintenance)</option>
+                  <option value="งานปรับปรุงพื้นที่">งานปรับปรุงพื้นที่ (Renovation)</option>
                   <option value="งานบริการและค่าแรง">งานบริการและค่าแรง</option>
                   <option value="อื่น ๆ">อื่น ๆ</option>
                 </select>

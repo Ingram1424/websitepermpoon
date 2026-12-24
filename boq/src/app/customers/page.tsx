@@ -18,9 +18,8 @@ import {
   Phone,
   FileSpreadsheet,
 } from 'lucide-react';
-import { canDeleteProjects, canManageProjects, canViewCustomerDirectory } from '@/lib/roles';
 
-export default function CustomersPage() {
+export default function HospitalsAndCustomersPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
@@ -55,10 +54,7 @@ export default function CustomersPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!loading) {
-      if (!user) router.push('/login');
-      else if (!canViewCustomerDirectory(user.role)) router.replace('/');
-    }
+    if (!loading && !user) router.push('/login');
   }, [user, loading, router]);
 
   const loadData = async () => {
@@ -81,7 +77,7 @@ export default function CustomersPage() {
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickName.trim()) {
-      alert('กรุณากรอกชื่อลูกค้า');
+      alert('กรุณากรอกชื่อโรงพยาบาล / ลูกค้า');
       return;
     }
 
@@ -113,7 +109,7 @@ export default function CustomersPage() {
         setShowMoreDetails(false);
         loadData();
       } else {
-        alert(data.error || 'เกิดข้อผิดพลาดในการเพิ่มรายชื่อลูกค้า');
+        alert(data.error || 'เกิดข้อผิดพลาดในการเพิ่มรายชื่อโรงพยาบาล');
       }
     } catch {
       alert('เกิดข้อผิดพลาดในการเชื่อมต่อเครือข่าย');
@@ -137,7 +133,7 @@ export default function CustomersPage() {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editName.trim()) {
-      alert('กรุณากรอกชื่อลูกค้า');
+      alert('กรุณากรอกชื่อโรงพยาบาล / ลูกค้า');
       return;
     }
 
@@ -175,7 +171,7 @@ export default function CustomersPage() {
   const handleDelete = async (c: any) => {
     const docCount = c._count?.documents || 0;
     const warning = docCount > 0
-      ? `\n\nคำเตือน: มีเอกสาร BOQ/ใบเสนอราคาที่เชื่อมโยงกับลูกค้านี้อยู่ ${docCount} ฉบับ (ระบบจะยกเลิกการผูก แต่ไม่ลบเอกสาร)`
+      ? `\n\nคำเตือน: มีเอกสาร BOQ/ใบเสนอราคาที่เชื่อมโยงกับโรงพยาบาลนี้อยู่ ${docCount} ฉบับ (ระบบจะยกเลิกการผูก แต่ไม่ลบเอกสาร)`
       : '';
 
     if (!confirm(`คุณต้องการลบรายชื่อ "${c.name}" ใช่หรือไม่?${warning}`)) {
@@ -200,18 +196,15 @@ export default function CustomersPage() {
     }
   };
 
-  if (loading || !user || !canViewCustomerDirectory(user.role)) {
+  if (loading || !user) {
     return <div className="p-8 text-center text-slate-400">กำลังโหลด...</div>;
   }
-
-  const canEditCustomers = canManageProjects(user.role);
-  const canDeleteCustomers = canDeleteProjects(user.role);
 
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-slate-50">
       <Header
-        title="ระบบจัดการรายชื่อลูกค้า (Customer Management)"
-        subtitle="เพิ่มหรือแก้ไขรายชื่อลูกค้าเพื่อใช้ในการจัดกลุ่มโครงการและออกเอกสาร BOQ / ใบเสนอราคา"
+        title="ระบบจัดการรายชื่อโรงพยาบาล (Hospital Management)"
+        subtitle="เพิ่ม ลบ หรือแก้ไขรายชื่อโรงพยาบาลเพื่อใช้ในการจัดกลุ่มโครงการและออกเอกสาร BOQ / ใบเสนอราคา"
         actions={
           <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-800 rounded-lg border border-blue-200 text-xs font-semibold shadow-xs">
             <Building2 className="w-4 h-4 text-blue-600" />
@@ -222,16 +215,15 @@ export default function CustomersPage() {
 
       <div className="p-6 max-w-7xl mx-auto w-full">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Card Left: + เพิ่มลูกค้าใหม่ */}
-          {canEditCustomers && (
+          {/* Card Left: + เพิ่มโรงพยาบาลใหม่ */}
           <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-xs p-5">
             <div className="mb-4">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                + เพิ่มลูกค้าใหม่
+                + เพิ่มโรงพยาบาลใหม่
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                ระบุชื่อลูกค้าเพื่อบันทึกลงในฐานข้อมูล สำหรับดึงชื่อและที่อยู่อัตโนมัติในใบ BOQ
+                ระบุชื่อโรงพยาบาลเพื่อบันทึกลงในฐานข้อมูล สำหรับดึงชื่อและที่อยู่อัตโนมัติในใบ BOQ
               </p>
             </div>
 
@@ -239,7 +231,7 @@ export default function CustomersPage() {
               {/* Inline Add Box */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  ชื่อลูกค้า <span className="text-rose-500">*</span>
+                  ชื่อโรงพยาบาล / ลูกค้า <span className="text-rose-500">*</span>
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -247,7 +239,7 @@ export default function CustomersPage() {
                     required
                     value={quickName}
                     onChange={(e) => setQuickName(e.target.value)}
-                    placeholder="พิมพ์ชื่อลูกค้า เช่น ลูกค้าเพชรเวช"
+                    placeholder="พิมพ์ชื่อโรงพยาบาล เช่น โรงพยาบาลเพชรเวช"
                     className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 bg-white"
                   />
                   <button
@@ -296,7 +288,7 @@ export default function CustomersPage() {
 
                     <div>
                       <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        ที่อยู่ลูกค้า / สำนักงานใหญ่
+                        ที่อยู่โรงพยาบาล / สำนักงานใหญ่
                       </label>
                       <textarea
                         rows={2}
@@ -351,15 +343,14 @@ export default function CustomersPage() {
               </div>
             </form>
           </div>
-          )}
 
-          {/* Card Right: รายการลูกค้าในระบบ */}
-          <div className={`${canEditCustomers ? 'lg:col-span-7' : 'lg:col-span-12'} bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden`}>
+          {/* Card Right: รายการโรงพยาบาลในระบบ */}
+          <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">รายการลูกค้าในระบบ</h3>
+                <h3 className="text-sm font-bold text-slate-900">รายการโรงพยาบาลในระบบ</h3>
                 <p className="text-xs text-slate-500">
-                  รายชื่อลูกค้าทั้งหมดที่สามารถเลือกผูกกับโครงการและดึงข้อมูลใส่ BOQ ได้
+                  รายชื่อโรงพยาบาลทั้งหมดที่สามารถเลือกผูกกับโครงการและดึงข้อมูลใส่ BOQ ได้
                 </p>
               </div>
 
@@ -370,7 +361,7 @@ export default function CustomersPage() {
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="ค้นหาชื่อลูกค้า..."
+                  placeholder="ค้นหาชื่อโรงพยาบาล..."
                   className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -381,7 +372,7 @@ export default function CustomersPage() {
             ) : customers.length === 0 ? (
               <div className="p-12 text-center text-slate-400 space-y-2">
                 <Building2 className="w-8 h-8 mx-auto text-slate-300 stroke-1" />
-                <p className="text-xs">ไม่พบรายชื่อลูกค้าในระบบ</p>
+                <p className="text-xs">ไม่พบรายชื่อโรงพยาบาลในระบบ</p>
                 <p className="text-[11px] text-slate-400">
                   คุณสามารถเพิ่มรายชื่อใหม่ได้จากแบบฟอร์มด้านซ้าย
                 </p>
@@ -392,8 +383,8 @@ export default function CustomersPage() {
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-100/60 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                       <th className="py-2.5 px-3 w-14 text-center">ลำดับ</th>
-                      <th className="py-2.5 px-4">ชื่อลูกค้า / ข้อมูลติดต่อ</th>
-                      {canEditCustomers && <th className="py-2.5 px-4 w-28 text-center">จัดการ</th>}
+                      <th className="py-2.5 px-4">ชื่อโรงพยาบาล / ข้อมูลติดต่อ</th>
+                      <th className="py-2.5 px-4 w-28 text-center">จัดการ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
@@ -408,7 +399,7 @@ export default function CustomersPage() {
                             {index + 1}
                           </td>
 
-                          {/* Customer Info */}
+                          {/* Hospital Info */}
                           <td className="py-3 px-4">
                             <div className="flex flex-col gap-0.5">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -448,33 +439,30 @@ export default function CustomersPage() {
                           </td>
 
                           {/* Actions */}
-                          {canEditCustomers && (
                           <td className="py-3 px-4 text-center">
                             <div className="inline-flex items-center justify-center gap-1.5">
                               {/* Edit Button */}
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(c)}
-                                title="แก้ไขรายชื่อลูกค้า"
+                                title="แก้ไขรายชื่อโรงพยาบาล"
                                 className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-600 hover:text-blue-600 transition shadow-2xs"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
 
-                              {canDeleteCustomers && (
-                                <button
-                                  type="button"
-                                  disabled={deletingId === c.id}
-                                  onClick={() => handleDelete(c)}
-                                  title="ลบรายชื่อ"
-                                  className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 hover:border-rose-600 transition inline-flex items-center justify-center shadow-2xs disabled:opacity-50"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                              {/* Delete Button (Circular Red matching image) */}
+                              <button
+                                type="button"
+                                disabled={deletingId === c.id}
+                                onClick={() => handleDelete(c)}
+                                title="ลบรายชื่อ"
+                                className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 hover:border-rose-600 transition inline-flex items-center justify-center shadow-2xs disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </td>
-                          )}
                         </tr>
                       );
                     })}
@@ -486,7 +474,7 @@ export default function CustomersPage() {
         </div>
       </div>
 
-      {/* Edit Customer Modal */}
+      {/* Edit Customer / Hospital Modal */}
       {showEditModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
@@ -496,7 +484,7 @@ export default function CustomersPage() {
                   <Edit2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">แก้ไขข้อมูลลูกค้า</h3>
+                  <h3 className="text-sm font-bold text-slate-900">แก้ไขข้อมูลโรงพยาบาล / ลูกค้า</h3>
                   <p className="text-[11px] text-slate-500">อัปเดตชื่อและที่อยู่สำหรับใช้ในเอกสาร</p>
                 </div>
               </div>
@@ -512,14 +500,14 @@ export default function CustomersPage() {
             <form onSubmit={handleSaveEdit} className="p-5 space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  ชื่อลูกค้า <span className="text-rose-500">*</span>
+                  ชื่อโรงพยาบาล / ลูกค้า <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  placeholder="เช่น บริษัท ลูกค้าพญาไท 2 จำกัด"
+                  placeholder="เช่น บริษัท โรงพยาบาลพญาไท 2 จำกัด"
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -539,7 +527,7 @@ export default function CustomersPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  ที่อยู่ลูกค้า / สำนักงาน
+                  ที่อยู่โรงพยาบาล / สำนักงาน
                 </label>
                 <textarea
                   rows={2}
@@ -559,7 +547,7 @@ export default function CustomersPage() {
                     type="text"
                     value={editContactPerson}
                     onChange={(e) => setEditContactPerson(e.target.value)}
-                    placeholder="เช่น เจ้าของโครงการ / ผู้ประสานงาน"
+                    placeholder="เช่น ผู้จัดการฝ่ายวิศวกรรม"
                     className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>

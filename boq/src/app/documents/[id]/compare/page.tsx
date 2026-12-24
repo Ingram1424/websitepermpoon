@@ -4,7 +4,6 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
-import { canViewCosts } from '@/lib/roles';
 import {
   History,
   ArrowRight,
@@ -76,7 +75,6 @@ function CompareRevisionsContent() {
   }
 
   const summary = diffData?.summary;
-  const showCosts = canViewCosts(user?.role || '');
 
   return (
     <div className="flex-1 flex flex-col pb-24">
@@ -108,8 +106,8 @@ function CompareRevisionsContent() {
               >
                 {document.revisions?.map((r: any) => (
                   <option key={r.id} value={r.id}>
-                    {r.revisionCode} ({r.revisionReason})
-                    {showCosts && r.grandTotal !== undefined ? ` - ฿${Number(r.grandTotal).toLocaleString('th-TH')}` : ''}
+                    {r.revisionCode} ({r.revisionReason}) - ฿
+                    {r.grandTotal?.toLocaleString('th-TH')}
                   </option>
                 ))}
               </select>
@@ -130,8 +128,8 @@ function CompareRevisionsContent() {
               >
                 {document.revisions?.map((r: any) => (
                   <option key={r.id} value={r.id}>
-                    {r.revisionCode} ({r.revisionReason})
-                    {showCosts && r.grandTotal !== undefined ? ` - ฿${Number(r.grandTotal).toLocaleString('th-TH')}` : ''}
+                    {r.revisionCode} ({r.revisionReason}) - ฿
+                    {r.grandTotal?.toLocaleString('th-TH')}
                   </option>
                 ))}
               </select>
@@ -147,8 +145,7 @@ function CompareRevisionsContent() {
           <div className="p-12 text-center text-slate-400">กำลังเปรียบเทียบข้อมูล...</div>
         ) : (
           <>
-            {/* Financial Delta Cards (hidden when !showCosts) */}
-            {showCosts && (
+            {/* Financial Delta Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Grand Total Comparison */}
               <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
@@ -247,7 +244,6 @@ function CompareRevisionsContent() {
                 </div>
               </div>
             </div>
-            )}
 
             {/* Commercial terms diff */}
             {(summary.termsChanged || summary.durationChanged || summary.warrantyChanged) && (
@@ -304,9 +300,9 @@ function CompareRevisionsContent() {
                       <th className="p-3 text-left min-w-[200px]">หมวด / รายการงาน</th>
                       <th className="p-3 text-right w-24">จำนวน ({diffData.revisionA.code})</th>
                       <th className="p-3 text-right w-24">จำนวน ({diffData.revisionB.code})</th>
-                      {showCosts && <th className="p-3 text-right w-28">ราคาเดิม (฿)</th>}
-                      {showCosts && <th className="p-3 text-right w-28">ราคาใหม่ (฿)</th>}
-                      {showCosts && <th className="p-3 text-right w-32">ผลต่างจำนวนเงิน</th>}
+                      <th className="p-3 text-right w-28">ราคาเดิม (฿)</th>
+                      <th className="p-3 text-right w-28">ราคาใหม่ (฿)</th>
+                      <th className="p-3 text-right w-32">ผลต่างจำนวนเงิน</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -354,34 +350,28 @@ function CompareRevisionsContent() {
                           <td className="p-3 text-right font-mono font-bold text-slate-900">
                             {d.itemB ? `${d.itemB.quantity} ${d.itemB.unit}` : '-'}
                           </td>
-                          {showCosts && (
                           <td className="p-3 text-right font-mono text-slate-600">
-                            {d.itemA && d.itemA.unitPrice !== undefined
-                              ? `฿${Number(d.itemA.unitPrice).toLocaleString('th-TH', { minimumFractionDigits: 2 })}`
+                            {d.itemA
+                              ? `฿${d.itemA.unitPrice.toLocaleString('th-TH', { minimumFractionDigits: 2 })}`
                               : '-'}
                           </td>
-                          )}
-                          {showCosts && (
                           <td className="p-3 text-right font-mono font-bold text-slate-900">
-                            {d.itemB && d.itemB.unitPrice !== undefined
-                              ? `฿${Number(d.itemB.unitPrice).toLocaleString('th-TH', { minimumFractionDigits: 2 })}`
+                            {d.itemB
+                              ? `฿${d.itemB.unitPrice.toLocaleString('th-TH', { minimumFractionDigits: 2 })}`
                               : '-'}
                           </td>
-                          )}
-                          {showCosts && (
                           <td
                             className={`p-3 text-right font-mono font-bold whitespace-nowrap ${
-                              (d.deltaAmount || 0) > 0
+                              d.deltaAmount > 0
                                 ? 'text-emerald-600'
-                                : (d.deltaAmount || 0) < 0
+                                : d.deltaAmount < 0
                                 ? 'text-rose-600'
                                 : 'text-slate-500'
                             }`}
                           >
-                            {(d.deltaAmount || 0) > 0 ? '+' : ''}
-                            ฿{Number(d.deltaAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                            {d.deltaAmount > 0 ? '+' : ''}
+                            ฿{d.deltaAmount.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
                           </td>
-                          )}
                         </tr>
                       );
                     })}

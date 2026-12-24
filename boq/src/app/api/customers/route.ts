@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma, CI } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { canDeleteProjects, canManageProjects, canViewAllProjects } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,36 +24,18 @@ export async function GET(request: Request) {
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
     const { searchParams } = new URL(request.url);
     const q = searchParams.get('q')?.trim() || '';
 
     const where: any = {};
-    if (!canViewAllProjects(currentUser.role)) {
-      if (currentUser.role === 'customer' && currentUser.customerId) {
-        where.AND = [
-          {
-            OR: [
-              { id: currentUser.customerId },
-              { projects: { some: { members: { some: { userId: currentUser.userId } } } } },
-            ],
-          },
-        ];
-      } else {
-        where.projects = { some: { members: { some: { userId: currentUser.userId } } } };
-      }
-    }
     if (q) {
-      const searchClauses = [
+      where.OR = [
         { name: { contains: q } },
         { code: { contains: q } },
         { taxId: { contains: q } },
         { contactPerson: { contains: q } },
       ];
-      if (where.AND) {
-        where.AND.push({ OR: searchClauses });
-      } else {
-        where.OR = searchClauses;
-      }
     }
 
     const customers = await prisma.customer.findMany({
@@ -78,9 +59,6 @@ export async function POST(request: Request) {
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่จัดการข้อมูลลูกค้าได้' }, { status: 403 });
-    }
 
     const body = await request.json();
     const { code, name, taxId, address, contactPerson, phone, email, notes } = body;
@@ -93,7 +71,7 @@ export async function POST(request: Request) {
     const existingName = await findCustomerByName(trimmedName);
     if (existingName) {
       return NextResponse.json(
-        { error: `มีรายชื่อลูกค้า "${trimmedName}" ในระบบแล้ว (รหัส: ${existingName.code})` },
+        { error: `มีรายชื่อลูกค้า / โรงพยาบาล "${trimmedName}" ในระบบแล้ว (รหัส: ${existingName.code})` },
         { status: 400 }
       );
     }
@@ -130,9 +108,6 @@ export async function PUT(request: Request) {
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่แก้ไขข้อมูลลูกค้าได้' }, { status: 403 });
-    }
 
     const body = await request.json();
     const { id, name, taxId, address, contactPerson, phone, email, notes } = body;
@@ -141,14 +116,14 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'ระบุ ID ลูกค้า' }, { status: 400 });
     }
     if (!name || !name.trim()) {
-      return NextResponse.json({ error: 'กรุณากรอกชื่อลูกค้า' }, { status: 400 });
+      return NextResponse.json({ error: 'กรุณากรอกชื่อลูกค้า / โรงพยาบาล' }, { status: 400 });
     }
 
     const trimmedName = name.trim();
     const existingName = await findCustomerByName(trimmedName, id);
     if (existingName) {
       return NextResponse.json(
-        { error: `มีรายชื่อลูกค้า "${trimmedName}" ในระบบแล้ว (รหัส: ${existingName.code})` },
+        { error: `มีรายชื่อลูกค้า / โรงพยาบาล "${trimmedName}" ในระบบแล้ว (รหัส: ${existingName.code})` },
         { status: 400 }
       );
     }
@@ -178,9 +153,6 @@ export async function DELETE(request: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (!canDeleteProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่ลบข้อมูลลูกค้าได้' }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);

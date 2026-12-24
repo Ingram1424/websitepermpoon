@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { canDeleteProjects, canManageProjects, canViewAllDocumentTypes } from '@/lib/roles';
-import { projectAccessWhere } from '@/lib/permissions';
-import { redactFinancialData } from '@/lib/permissions';
+import { isAdminRole } from '@/lib/roles';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(
   request: Request,
@@ -16,18 +16,12 @@ export async function GET(
     }
 
     const { id } = params;
-    const project = await prisma.project.findFirst({
-      where: { id, ...projectAccessWhere(currentUser) },
+    const project = await prisma.project.findUnique({
+      where: { id },
       include: {
         customer: true,
         locations: true,
-        members: {
-          include: {
-            user: { select: { id: true, name: true, username: true, role: true } },
-          },
-        },
         documents: {
-          where: canViewAllDocumentTypes(currentUser.role) ? undefined : { documentType: 'BOQ' },
           orderBy: { updatedAt: 'desc' },
           include: {
             createdBy: { select: { name: true } },
@@ -49,7 +43,7 @@ export async function GET(
       return NextResponse.json({ error: 'ไม่พบโครงการ' }, { status: 404 });
     }
 
-    return NextResponse.json({ project: redactFinancialData(project, currentUser.role) });
+    return NextResponse.json({ project });
   } catch (error) {
     console.error('Get project error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการโหลดข้อมูลโครงการ' }, { status: 500 });
@@ -64,9 +58,6 @@ export async function PUT(
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (!canManageProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถแก้ไขโครงการได้' }, { status: 403 });
     }
 
     const { id } = params;
@@ -103,8 +94,8 @@ export async function DELETE(
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (!canDeleteProjects(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถลบโครงการได้' }, { status: 403 });
+    if (!isAdminRole(currentUser.role)) {
+      return NextResponse.json({ error: 'เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถลบโครงการได้' }, { status: 403 });
     }
 
     const { id } = params;

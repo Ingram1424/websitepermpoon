@@ -4,9 +4,9 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { isAdminRole } from '@/lib/roles';
 import { Header } from '@/components/Header';
 import { FolderKanban, Plus, Search, Building, MapPin, Eye, FileText, X, Filter, Calendar, Trash2 } from 'lucide-react';
-import { canDeleteProjects, canManageProjects } from '@/lib/roles';
 
 export default function ProjectsPage() {
   const { user, loading } = useAuth();
@@ -52,29 +52,24 @@ export default function ProjectsPage() {
     if (!loading && !user) router.push('/login');
   }, [user, loading, router]);
 
-  const loadMasterData = async () => {
+  const loadData = async () => {
+    setFetching(true);
     try {
-      const [custRes, yearsRes, locsRes] = await Promise.all([
+      const [projRes, custRes, yearsRes, locsRes] = await Promise.all([
+        fetch(`/api/projects?q=${encodeURIComponent(search)}`),
         fetch('/api/customers'),
         fetch('/api/years'),
         fetch('/api/locations'),
       ]);
-      const [c, y, l] = await Promise.all([custRes.json(), yearsRes.json(), locsRes.json()]);
+      const p = await projRes.json();
+      const c = await custRes.json();
+      const y = await yearsRes.json();
+      const l = await locsRes.json();
+
+      setProjects(p.projects || []);
       setCustomers(c.customers || []);
       setDbYears(y.years || []);
       setDbLocations(l.locations || []);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const loadData = async (qOverride?: string) => {
-    setFetching(true);
-    try {
-      const q = qOverride !== undefined ? qOverride : search;
-      const projRes = await fetch(`/api/projects?q=${encodeURIComponent(q)}`);
-      const p = await projRes.json();
-      setProjects(p.projects || []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -83,18 +78,8 @@ export default function ProjectsPage() {
   };
 
   useEffect(() => {
-    if (user?.id) {
-      loadMasterData();
-    }
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (!user?.id) return;
-    const timer = setTimeout(() => {
-      loadData(search);
-    }, search ? 180 : 0);
-    return () => clearTimeout(timer);
-  }, [user?.id, search]);
+    if (user) loadData();
+  }, [user, search]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,7 +144,7 @@ export default function ProjectsPage() {
         setShowYearModal(false);
         setNewYearInput('');
         setNewYearLabel('');
-        await Promise.all([loadData(), loadMasterData()]);
+        await loadData();
         setSelectedYear(String(num));
       } else {
         alert(data.error || 'ไม่สามารถเพิ่มปีได้');
@@ -171,11 +156,11 @@ export default function ProjectsPage() {
     }
   };
 
-  // Add Customer Handler
+  // Add Hospital / Customer Handler
   const handleAddLocation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLocName.trim()) {
-      alert('กรุณากรอกชื่อลูกค้า');
+      alert('กรุณากรอกชื่อโรงพยาบาล / ลูกค้า');
       return;
     }
     setSavingLocation(true);
@@ -196,13 +181,13 @@ export default function ProjectsPage() {
         setNewLocName('');
         setNewLocAddress('');
         setNewLocNotes('');
-        await Promise.all([loadData(), loadMasterData()]);
+        await loadData();
         setSelectedLocation(addedName);
         if (showModal) {
           setWorkingLocation(addedName);
         }
       } else {
-        alert(data.error || 'ไม่สามารถเพิ่มรายชื่อลูกค้าได้');
+        alert(data.error || 'ไม่สามารถเพิ่มรายชื่อโรงพยาบาลได้');
       }
     } catch {
       alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
@@ -230,7 +215,7 @@ export default function ProjectsPage() {
     ])
   ).sort((a, b) => b.localeCompare(a));
 
-  // Extract unique hospital / customer names matching the "รายชื่อลูกค้า" tab
+  // Extract unique hospital / customer names matching the "รายชื่อโรงพยาบาล / ลูกค้า" tab
   const locationsList = customers
     .map((c) => c.name?.trim())
     .filter(Boolean)
@@ -288,7 +273,7 @@ export default function ProjectsPage() {
       <Header
         title="จัดการโครงการ (Projects)"
         subtitle="ศูนย์รวมโครงการและเอกสาร Quotation & BOQ ที่เกี่ยวข้องทั้งหมด"
-        actions={canManageProjects(user.role) ? (
+        actions={
           <button
             onClick={() => setShowModal(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
@@ -296,7 +281,7 @@ export default function ProjectsPage() {
             <Plus className="w-4 h-4" />
             เพิ่มโครงการใหม่
           </button>
-        ) : undefined}
+        }
       />
 
       <div className="p-6 space-y-4">
@@ -338,12 +323,12 @@ export default function ProjectsPage() {
                       ปี {y} (พ.ศ. {Number(y) + 543})
                     </option>
                   ))}
-                  {canManageProjects(user.role) && <option value="__add_new_year__" className="text-blue-600 font-semibold bg-blue-50">
+                  <option value="__add_new_year__" className="text-blue-600 font-semibold bg-blue-50">
                     + เพิ่มปีใหม่...
-                  </option>}
+                  </option>
                 </select>
               </div>
-              {canManageProjects(user.role) && <button
+              <button
                 type="button"
                 onClick={() => setShowYearModal(true)}
                 title="เพิ่มปีใหม่"
@@ -351,7 +336,7 @@ export default function ProjectsPage() {
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="hidden lg:inline">เพิ่มปี</span>
-              </button>}
+              </button>
             </div>
 
             {/* Filter by Location with Quick Add */}
@@ -365,7 +350,7 @@ export default function ProjectsPage() {
                   onChange={(e) => setSelectedLocation(e.target.value)}
                   className="w-full pl-8 pr-3 py-2 border border-slate-300 rounded-lg text-xs md:text-sm bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600 truncate"
                 >
-                  <option value="">ทุกลูกค้า (All Customers)</option>
+                  <option value="">ทุกโรงพยาบาล / ลูกค้า (All Hospitals)</option>
                   {locationsList.map((loc) => (
                     <option key={loc} value={loc}>
                       {loc}
@@ -373,15 +358,15 @@ export default function ProjectsPage() {
                   ))}
                 </select>
               </div>
-              {canManageProjects(user.role) && <button
+              <button
                 type="button"
                 onClick={() => setShowLocationModal(true)}
-                title="เพิ่มลูกค้าใหม่"
+                title="เพิ่มโรงพยาบาลใหม่"
                 className="p-2 border border-slate-300 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-400 text-slate-600 transition flex items-center gap-1 text-xs shrink-0 font-medium"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">เพิ่มลูกค้า</span>
-              </button>}
+                <span className="hidden lg:inline">เพิ่มโรงพยาบาล</span>
+              </button>
             </div>
 
             {/* Filter by Status */}
@@ -489,7 +474,7 @@ export default function ProjectsPage() {
                     <span>{proj._count?.documents || 0} เอกสารในระบบ</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    {canDeleteProjects(user.role) && (
+                    {isAdminRole(user?.role) && (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -603,7 +588,7 @@ export default function ProjectsPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 text-slate-900 font-bold">
                 <Building className="w-5 h-5 text-blue-600" />
-                <span>เพิ่มลูกค้าใหม่ (Add Customer)</span>
+                <span>เพิ่มโรงพยาบาล / ลูกค้าใหม่ (Add Hospital)</span>
               </div>
               <button
                 type="button"
@@ -617,12 +602,12 @@ export default function ProjectsPage() {
             <form onSubmit={handleAddLocation} className="space-y-3.5 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  ชื่อลูกค้า <span className="text-red-500">*</span>
+                  ชื่อโรงพยาบาล / ลูกค้า <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="เช่น คุณสมชาย ใจดี หรือ บริษัท ตัวอย่าง จำกัด"
+                  placeholder="เช่น โรงพยาบาลเพชรเวช หรือ บริษัท โรงพยาบาลกรุงเทพ จำกัด"
                   value={newLocName}
                   onChange={(e) => setNewLocName(e.target.value)}
                   className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-600 focus:outline-none"
@@ -700,7 +685,7 @@ export default function ProjectsPage() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="เช่น โครงการรีโนเวทบ้านพักอาศัย"
+                  placeholder="เช่น โครงการติดตั้งระบบไฟฟ้าสำรอง รพ.จุฬาลงกรณ์"
                   className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-600 focus:outline-none"
                 />
               </div>

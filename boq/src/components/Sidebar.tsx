@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   FileText,
@@ -23,22 +23,12 @@ import {
   ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
-  Eye,
-  EyeOff,
-  Trash2,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { ROLE_LABELS, type Role } from '@/lib/roles';
-
-const SHORT_ROLE_LABELS: Record<Role, string> = {
-  admin: 'Admin',
-  admin_project: 'Admin Project',
-  staff: 'Staff',
-};
+import { isAdminRole, getRoleLabel } from '@/lib/roles';
 
 export function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
   const { user, logout, refreshUser } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -53,8 +43,6 @@ export function Sidebar() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [profileSuccess, setProfileSuccess] = useState('');
-  const [showProfilePw, setShowProfilePw] = useState(false);
-  const [showProfileCurrentPw, setShowProfileCurrentPw] = useState(false);
 
   // Load collapsed preference from localStorage
   useEffect(() => {
@@ -85,15 +73,6 @@ export function Sidebar() {
     setMobileOpen(false);
   }, [pathname]);
 
-  // Preload all visible sidebar routes once logged in for instant navigation
-  useEffect(() => {
-    if (!user || pathname === '/login') return;
-    const routes = ['/', '/documents', '/documents/new', '/customers', '/users', '/settings'];
-    for (const r of routes) {
-      router.prefetch(r);
-    }
-  }, [user?.id, pathname, router]);
-
   // Hide sidebar completely on login page (must be AFTER all hooks)
   if (pathname === '/login') {
     return null;
@@ -104,12 +83,12 @@ export function Sidebar() {
     href: string;
     icon: any;
     active: boolean;
-    allowedRoles?: Role[];
+    adminOnly?: boolean;
   }
 
   interface NavGroup {
     title: string;
-    allowedRoles?: Role[];
+    adminOnly?: boolean;
     items: NavItem[];
   }
 
@@ -132,20 +111,18 @@ export function Sidebar() {
           name: 'เอกสารทั้งหมด',
           href: '/documents',
           icon: FileText,
-          active: pathname.startsWith('/documents') && !pathname.includes('/new') && !pathname.startsWith('/documents/delete'),
+          active: pathname.startsWith('/documents') && !pathname.includes('/new'),
         },
         {
           name: 'สร้างเอกสารใหม่',
           href: '/documents/new',
           icon: PlusCircle,
           active: pathname === '/documents/new',
-          allowedRoles: ['admin', 'admin_project', 'staff'],
         },
       ],
     },
     {
       title: 'รายชื่อโรงพยาบาลและลูกค้า (Directory)',
-      allowedRoles: ['admin', 'admin_project', 'staff'],
       items: [
         {
           name: 'รายชื่อโรงพยาบาล / ลูกค้า',
@@ -157,20 +134,21 @@ export function Sidebar() {
     },
     {
       title: 'การจัดการและระบบ (Admin)',
+      adminOnly: true,
       items: [
         {
           name: 'จัดการผู้ใช้งาน (Users)',
           href: '/users',
           icon: UserCog,
           active: pathname.startsWith('/users'),
-          allowedRoles: ['admin', 'admin_project'],
+          adminOnly: true,
         },
         {
           name: 'ตั้งค่าระบบและบริษัท',
           href: '/settings',
           icon: Settings,
           active: pathname.startsWith('/settings'),
-          allowedRoles: ['admin', 'admin_project'],
+          adminOnly: true,
         },
       ],
     },
@@ -218,7 +196,6 @@ export function Sidebar() {
           id: user.id,
           name: profileName.trim(),
           username: profileUsername.trim(),
-          email: profileEmail.trim() || undefined,
           password: profilePassword.trim() || undefined,
           currentPassword: profileCurrentPassword.trim() || undefined,
         }),
@@ -249,10 +226,10 @@ export function Sidebar() {
       <div className="flex flex-col h-full select-none">
         {/* Brand Header */}
         <div className={`border-b border-slate-800 flex items-center transition-all ${
-          collapsed ? 'p-2.5 flex-col gap-2 justify-center' : 'px-5 py-5 justify-between gap-2'
+          collapsed ? 'p-3 flex-col gap-2 justify-center' : 'p-4 md:p-5 justify-between gap-3'
         }`}>
           <div className={`flex items-center min-w-0 ${collapsed ? 'flex-col gap-2' : 'gap-3'}`}>
-            <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center shadow-md overflow-hidden shrink-0 p-1">
+            <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center shadow-md overflow-hidden shrink-0 p-1">
               <img
                 src="/logo-icon.png"
                 alt="Logo"
@@ -264,8 +241,8 @@ export function Sidebar() {
             </div>
             {!collapsed && (
               <div className="leading-tight truncate">
-                <div className="font-extrabold text-white text-lg tracking-wide truncate">PERMPOON CONSTRUCTION</div>
-                <div className="text-sm text-blue-300 font-semibold truncate">BOQ & Quotation System</div>
+                <div className="font-bold text-white text-sm tracking-wide truncate">PERMPOON CONSTRUCTION</div>
+                <div className="text-[11px] text-blue-300 font-medium truncate">BOQ & Quotation System</div>
               </div>
             )}
           </div>
@@ -301,38 +278,33 @@ export function Sidebar() {
         </div>
 
         {/* Navigation Links */}
-        <nav className={`flex-1 overflow-y-auto scrollbar-hide space-y-4 ${collapsed ? 'p-2' : 'px-3 py-5'}`}>
+        <nav className={`flex-1 overflow-y-auto space-y-4 ${collapsed ? 'p-2' : 'p-3'}`}>
           {menuGroups.map((group) => {
-            if (group.allowedRoles && (!user || !group.allowedRoles.includes(user.role as Role))) return null;
-            const visibleItems = group.items.filter((item) => !item.allowedRoles || (user && item.allowedRoles.includes(user.role as Role)));
-            if (visibleItems.length === 0) return null;
+            if (group.adminOnly && !isAdminRole(user?.role)) return null;
 
             return (
-              <div key={group.title} className="space-y-1.5">
+              <div key={group.title} className="space-y-1">
                 {!collapsed ? (
-                  <div className="px-2.5 pb-1 text-[13px] font-bold tracking-wide text-slate-400 uppercase flex items-center justify-between">
+                  <div className="px-3 pt-1 pb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase flex items-center justify-between">
                     <span>{group.title}</span>
                   </div>
                 ) : (
-                  <div className="my-1.5 border-t border-slate-800/80 mx-1" />
+                  <div className="my-2 border-t border-slate-800/80 mx-1" />
                 )}
 
-                <div className="space-y-1">
-                  {visibleItems.map((item) => {
+                <div className="space-y-0.5">
+                  {group.items.map((item) => {
+                    if (item.adminOnly && !isAdminRole(user?.role)) return null;
                     const Icon = item.icon;
-                    const navigateToItem = () => {
-                      setMobileOpen(false);
-                      router.push(item.href);
-                    };
 
                     if (collapsed) {
                       return (
-                        <button
+                        <Link
                           key={item.href}
-                          type="button"
-                          onClick={navigateToItem}
+                          href={item.href}
+                          onClick={() => setMobileOpen(false)}
                           title={item.name}
-                          className={`w-full flex items-center justify-center p-2.5 rounded-xl transition-all group relative focus:outline-none ${
+                          className={`flex items-center justify-center p-2.5 rounded-xl transition-all group relative ${
                             item.active
                               ? 'bg-blue-600 text-white shadow-xs'
                               : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
@@ -340,27 +312,27 @@ export function Sidebar() {
                         >
                           <Icon className="w-5 h-5 shrink-0" />
                           {/* Floating Tooltip */}
-                          <span className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-950 text-white text-sm font-medium rounded-lg shadow-xl border border-slate-800 whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
+                          <span className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-950 text-white text-xs font-medium rounded-lg shadow-xl border border-slate-800 whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
                             {item.name}
                           </span>
-                        </button>
+                        </Link>
                       );
                     }
 
                     return (
-                      <button
+                      <Link
                         key={item.href}
-                        type="button"
-                        onClick={navigateToItem}
-                        className={`w-full text-left flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[17px] font-medium transition-colors focus:outline-none ${
+                        href={item.href}
+                        onClick={() => setMobileOpen(false)}
+                        className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs md:text-sm font-medium transition-colors ${
                           item.active
-                            ? 'bg-blue-600 text-white font-bold shadow-md ring-2 ring-white/90'
-                            : 'text-slate-200 hover:bg-slate-800/70 hover:text-white'
+                            ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                            : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
                         }`}
                       >
-                        <Icon className="w-5 h-5 shrink-0" />
-                        <span className="truncate">{item.name}</span>
-                      </button>
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span>{item.name}</span>
+                      </Link>
                     );
                   })}
                 </div>
@@ -370,7 +342,7 @@ export function Sidebar() {
         </nav>
 
         {/* User Section at bottom */}
-        <div className={`border-t border-slate-800 ${collapsed ? 'p-2' : 'p-3'}`}>
+        <div className={`border-t border-slate-800 bg-slate-950/60 ${collapsed ? 'p-2' : 'p-3'}`}>
           {user ? (
             collapsed ? (
               <div className="flex flex-col items-center gap-2 py-1">
@@ -381,8 +353,8 @@ export function Sidebar() {
                   className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-blue-900/40 text-blue-300 font-bold flex items-center justify-center text-xs border border-slate-700 transition relative group"
                 >
                   {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
-                  <span className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-950 text-white text-sm font-medium rounded-lg shadow-xl border border-slate-800 whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
-                    {user.name} ({ROLE_LABELS[user.role as Role] || user.role})
+                  <span className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-950 text-white text-xs font-medium rounded-lg shadow-xl border border-slate-800 whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
+                    {user.name} ({getRoleLabel(user.role)})
                   </span>
                 </button>
                 <button
@@ -394,14 +366,14 @@ export function Sidebar() {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-2 px-3 py-3 rounded-xl bg-slate-900 border border-slate-800">
+              <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800">
                 <div className="min-w-0">
-                  <div className="text-base font-bold text-white truncate">{user.name}</div>
-                  <div className="flex items-center gap-1.5 mt-1">
-                    <span className="text-[11px] uppercase font-mono px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-800 whitespace-nowrap shrink-0">
-                      {SHORT_ROLE_LABELS[user.role as Role] || ROLE_LABELS[user.role as Role] || user.role}
+                  <div className="text-xs font-semibold text-white truncate">{user.name}</div>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="text-[10px] uppercase font-mono px-1.5 py-0.2 rounded bg-blue-950 text-blue-300 border border-blue-800 whitespace-nowrap">
+                      {getRoleLabel(user.role)}
                     </span>
-                    <span className="text-xs text-slate-400 truncate">@{user.username}</span>
+                    <span className="text-[11px] text-slate-400 truncate">@{user.username}</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -412,14 +384,14 @@ export function Sidebar() {
                     title="แก้ไขข้อมูลบัญชีของฉัน (ชื่อ, username, รหัสผ่าน)"
                     className="p-1.5 rounded text-slate-400 hover:text-blue-400 hover:bg-slate-800 transition"
                   >
-                    <Edit2 className="w-5 h-5" />
+                    <Edit2 className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => logout()}
                     title="ออกจากระบบ"
                     className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition"
                   >
-                    <LogOut className="w-5 h-5" />
+                    <LogOut className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -428,7 +400,7 @@ export function Sidebar() {
             <Link
               href="/login"
               onClick={() => setMobileOpen(false)}
-              className="block text-center py-2 px-3 bg-blue-600 hover:bg-blue-500 text-white rounded text-sm font-semibold"
+              className="block text-center py-2 px-3 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-semibold"
             >
               เข้าสู่ระบบ
             </Link>
@@ -447,14 +419,14 @@ export function Sidebar() {
             <img src="/logo-icon.png" alt="Logo" className="w-full h-full object-contain" />
           </div>
           <div className="leading-tight truncate">
-            <div className="font-bold text-sm tracking-wide text-white truncate">PERMPOON CONSTRUCTION</div>
-            <div className="text-xs text-blue-300 truncate">BOQ System</div>
+            <div className="font-bold text-xs tracking-wide text-white truncate">PERMPOON CONSTRUCTION</div>
+            <div className="text-[10px] text-blue-300 truncate">BOQ System</div>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           {user && (
-            <span className="text-xs text-slate-300 font-medium hidden sm:inline-block truncate max-w-[120px]">
+            <span className="text-[11px] text-slate-300 font-medium hidden sm:inline-block truncate max-w-[120px]">
               {user.name.split(' ')[0]}
             </span>
           )}
@@ -479,7 +451,7 @@ export function Sidebar() {
           />
 
           {/* Drawer Sidebar */}
-          <aside className="relative w-72 max-w-[85vw] bg-[#0b1220] text-slate-200 flex flex-col h-full shadow-2xl z-10 border-r border-slate-800 animate-in slide-in-from-left duration-200">
+          <aside className="relative w-72 max-w-[85vw] bg-slate-900 text-slate-200 flex flex-col h-full shadow-2xl z-10 border-r border-slate-800 animate-in slide-in-from-left duration-200">
             {renderSidebarContent(true)}
           </aside>
         </div>
@@ -487,8 +459,8 @@ export function Sidebar() {
 
       {/* 3. Desktop Sidebar (Always visible on Desktop md+, Hidden on Mobile) */}
       <aside
-        className={`no-print hidden md:flex flex-col shrink-0 h-screen sticky top-0 border-r border-slate-800 select-none bg-[#0b1220] text-slate-200 transition-all duration-300 ease-in-out ${
-          isCollapsed ? 'md:w-[72px]' : 'md:w-[320px]'
+        className={`no-print hidden md:flex flex-col shrink-0 h-screen sticky top-0 border-r border-slate-800 select-none bg-slate-900 text-slate-200 transition-all duration-300 ease-in-out ${
+          isCollapsed ? 'md:w-[72px]' : 'md:w-64'
         }`}
       >
         {renderSidebarContent(false)}
@@ -540,7 +512,7 @@ export function Sidebar() {
                   สิทธิ์การใช้งานปัจจุบัน
                 </span>
                 <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold uppercase bg-blue-100 text-blue-800">
-                  {SHORT_ROLE_LABELS[user?.role as Role] || user?.role}
+                  {getRoleLabel(user?.role)}
                 </span>
               </div>
 
@@ -575,41 +547,18 @@ export function Sidebar() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  อีเมล (Email)
-                </label>
-                <input
-                  type="email"
-                  value={profileEmail}
-                  onChange={(e) => setProfileEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                />
-              </div>
-
               <div className="border-t border-slate-100 pt-3">
                 <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5 text-slate-500" />
                   เปลี่ยนรหัสผ่านใหม่
                 </label>
-                <div className="relative">
-                  <input
-                    type={showProfilePw ? 'text' : 'password'}
-                    value={profilePassword}
-                    onChange={(e) => setProfilePassword(e.target.value)}
-                    placeholder="เว้นว่างไว้หากไม่ต้องการเปลี่ยนรหัสผ่าน"
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 pr-9 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white placeholder:text-slate-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowProfilePw((v) => !v)}
-                    className="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-600"
-                    title={showProfilePw ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-                  >
-                    {showProfilePw ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
+                <input
+                  type="password"
+                  value={profilePassword}
+                  onChange={(e) => setProfilePassword(e.target.value)}
+                  placeholder="เว้นว่างไว้หากไม่ต้องการเปลี่ยนรหัสผ่าน"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white placeholder:text-slate-400"
+                />
                 <p className="text-[10px] text-slate-400 mt-1">
                   * หากไม่ต้องการเปลี่ยนรหัสผ่าน ให้ปล่อยช่องนี้ว่างไว้
                 </p>
@@ -619,24 +568,14 @@ export function Sidebar() {
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       รหัสผ่านเดิม <span className="text-rose-500">*</span>
                     </label>
-                    <div className="relative">
-                      <input
-                        type={showProfileCurrentPw ? 'text' : 'password'}
-                        required
-                        value={profileCurrentPassword}
-                        onChange={(e) => setProfileCurrentPassword(e.target.value)}
-                        placeholder="กรอกรหัสผ่านปัจจุบันเพื่อยืนยัน"
-                        className="w-full border border-slate-300 rounded-lg px-3 py-2 pr-9 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white placeholder:text-slate-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowProfileCurrentPw((v) => !v)}
-                        className="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-600"
-                        title={showProfileCurrentPw ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-                      >
-                        {showProfileCurrentPw ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
+                    <input
+                      type="password"
+                      required
+                      value={profileCurrentPassword}
+                      onChange={(e) => setProfileCurrentPassword(e.target.value)}
+                      placeholder="กรอกรหัสผ่านปัจจุบันเพื่อยืนยัน"
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white placeholder:text-slate-400"
+                    />
                   </div>
                 )}
               </div>

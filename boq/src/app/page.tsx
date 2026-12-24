@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { isAdminRole } from '@/lib/roles';
 import { Header } from '@/components/Header';
 import { StatusBadge, DocTypeBadge, RevisionBadge } from '@/components/StatusBadge';
 import { HorizontalScrollTable } from '@/components/HorizontalScrollTable';
@@ -14,7 +15,6 @@ import {
   History,
   Plus,
   Search,
-  FolderPlus,
   FolderKanban,
   Copy,
   GitBranch,
@@ -28,8 +28,8 @@ import {
   Calendar,
   MapPin,
   X,
+  Trash2,
 } from 'lucide-react';
-import { canManageDocuments, canManageProjects, canViewCosts, canViewCustomerDirectory, isAdminRole } from '@/lib/roles';
 
 export default function DashboardPage() {
   const { user, loading } = useAuth();
@@ -39,13 +39,9 @@ export default function DashboardPage() {
     total: 0,
     inProgress: 0,
     completed: 0,
-    totalAmount: 0,
-    inProgressAmount: 0,
-    completedAmount: 0,
     totalProjects: 0,
     totalCustomers: 0,
   });
-  const [staffBreakdown, setStaffBreakdown] = useState<any[]>([]);
   const [documents, setDocuments] = useState<any[]>([]);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [staffFilter, setStaffFilter] = useState('');
@@ -53,14 +49,14 @@ export default function DashboardPage() {
 
   // Filters & Sorting
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'me' | 'team'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'me'>('all');
   const [docTypeFilter, setDocTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedYear, setSelectedYear] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('');
   const [jobTypeFilter, setJobTypeFilter] = useState<'' | 'project' | 'general'>('');
   const [selectedProjectFilter, setSelectedProjectFilter] = useState('');
-  const [sortBy, setSortBy] = useState('updatedAt');
+  const [sortBy, setSortBy] = useState('documentNumber');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   // Master lists
@@ -124,20 +120,14 @@ export default function DashboardPage() {
     }
   }, [user]);
 
-  const loadData = async () => {
-    setFetching(true);
+  const loadData = async (showLoading = true) => {
+    if (showLoading) setFetching(true);
     try {
       // Load stats
-      const statsParams = new URLSearchParams();
-      if (staffFilter) statsParams.set('user', staffFilter);
-      else if (activeTab === 'me') statsParams.set('user', 'me');
-      const statsRes = await fetch(`/api/dashboard/stats?${statsParams.toString()}`);
+      const statsRes = await fetch('/api/dashboard/stats', { cache: 'no-store' });
       if (statsRes.ok) {
         const data = await statsRes.json();
         setStats(data.stats);
-        if (Array.isArray(data.staffBreakdown)) {
-          setStaffBreakdown(data.staffBreakdown);
-        }
       }
 
       // Load documents with current filters
@@ -157,21 +147,16 @@ export default function DashboardPage() {
       params.set('sortBy', sortBy);
       params.set('sortDir', sortDir);
 
-      const docsRes = await fetch(`/api/documents?${params.toString()}`);
+      const docsRes = await fetch(`/api/documents?${params.toString()}`, { cache: 'no-store' });
       if (docsRes.ok) {
         const data = await docsRes.json();
         let list = data.documents || [];
-
-        if (activeTab === 'team') {
-          list = list.filter((d: any) => d.createdById !== user?.id);
-        }
-
         setDocuments(list);
       }
 
       // If admin, load users list once for filtering
       if (isAdminRole(user?.role) && usersList.length === 0) {
-        fetch('/api/users')
+        fetch('/api/users', { cache: 'no-store' })
           .then((r) => r.json())
           .then((d) => setUsersList(d.users || []))
           .catch(() => {});
@@ -179,14 +164,30 @@ export default function DashboardPage() {
     } catch (err) {
       console.error(err);
     } finally {
-      setFetching(false);
+      if (showLoading) setFetching(false);
     }
   };
 
   useEffect(() => {
     if (user) {
-      loadData();
+      loadData(true);
     }
+  }, [user, searchQuery, activeTab, docTypeFilter, statusFilter, staffFilter, selectedYear, selectedLocation, jobTypeFilter, selectedProjectFilter, sortBy, sortDir]);
+
+  // Auto-refresh dashboard silently when user returns to this tab
+  useEffect(() => {
+    if (!user) return;
+    const handleFocusRefresh = () => {
+      if (typeof window !== 'undefined' && window.document.visibilityState === 'visible') {
+        loadData(false);
+      }
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    window.document.addEventListener('visibilitychange', handleFocusRefresh);
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      window.document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
   }, [user, searchQuery, activeTab, docTypeFilter, statusFilter, staffFilter, selectedYear, selectedLocation, jobTypeFilter, selectedProjectFilter, sortBy, sortDir]);
 
   // Add Year Handler
@@ -231,7 +232,7 @@ export default function DashboardPage() {
   const handleAddLocation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLocName.trim()) {
-      alert('กรุณากรอกชื่อลูกค้า');
+      alert('กรุณากรอกชื่อโรงพยาบาล / ลูกค้า');
       return;
     }
     setSavingLocation(true);
@@ -255,7 +256,7 @@ export default function DashboardPage() {
         await loadMasterFilters();
         setSelectedLocation(addedName);
       } else {
-        alert(data.error || 'ไม่สามารถเพิ่มรายชื่อลูกค้าได้');
+        alert(data.error || 'ไม่สามารถเพิ่มรายชื่อโรงพยาบาลได้');
       }
     } catch {
       alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
@@ -288,6 +289,21 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDeleteDocument = async (docId: string, docNumber: string) => {
+    if (!confirm(`คุณต้องการลบเอกสาร "${docNumber}" ใช่หรือไม่?\n(เมื่อลบแล้ว เลขที่เอกสารนี้จะถูกคืนเข้าระบบและนำมารันต่อเนื่องได้)`)) return;
+    try {
+      const res = await fetch(`/api/documents/${docId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        loadData();
+      } else {
+        alert(data.error || 'เกิดข้อผิดพลาดในการลบเอกสาร');
+      }
+    } catch {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    }
+  };
+
   const toggleSort = (field: string) => {
     if (sortBy === field) {
       setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
@@ -311,22 +327,13 @@ export default function DashboardPage() {
         title="แดชบอร์ดระบบใบเสนอราคาและ BOQ"
         subtitle={`ยินดีต้อนรับ, ${user.name} | บริษัท เพิ่มพูน คอนทรัคชั่น จำกัด`}
         actions={
-          <>
-            {canManageDocuments(user.role) && <Link
-              href="/documents/new?type=BOQ"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition"
-            >
-              <Plus className="w-4 h-4" />
-              สร้าง BOQ ใหม่
-            </Link>}
-            <Link
-              href="/projects"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold border border-slate-300 transition"
-            >
-              <FolderPlus className="w-4 h-4 text-slate-600" />
-              {canManageProjects(user.role) ? 'จัดการโครงการและสถานที่' : 'ดูโครงการ'}
-            </Link>
-          </>
+          <Link
+            href="/documents/new?type=BOQ"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition"
+          >
+            <Plus className="w-4 h-4" />
+            สร้าง BOQ ใหม่
+          </Link>
         }
       />
 
@@ -339,19 +346,14 @@ export default function DashboardPage() {
           >
             <div>
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                เอกสารทั้งหมด{staffFilter ? ' (เฉพาะพนักงานที่เลือก)' : ''}
+                เอกสารทั้งหมด
               </p>
-              <p className="text-2xl font-bold text-slate-900 mt-1">{stats.total} <span className="text-sm font-medium text-slate-500">ฉบับ</span></p>
-              {canViewCosts(user.role) && (
-                <p className="text-sm font-mono font-bold text-blue-700 mt-0.5">
-                  ฿{(stats.totalAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
-              )}
+              <p className="text-2xl font-bold text-slate-900 mt-1">{stats.total}</p>
               <p className="text-[11px] text-blue-600 font-medium mt-0.5 group-hover:underline flex items-center gap-1">
                 Quotation &amp; BOQ ในระบบ &rarr;
               </p>
             </div>
-            <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
               <FileText className="w-6 h-6" />
             </div>
           </Link>
@@ -364,17 +366,12 @@ export default function DashboardPage() {
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
                 รอการอนุมัติ (Pending)
               </p>
-              <p className="text-2xl font-bold text-amber-600 mt-1">{stats.inProgress} <span className="text-sm font-medium text-amber-500">ฉบับ</span></p>
-              {canViewCosts(user.role) && (
-                <p className="text-sm font-mono font-bold text-amber-700 mt-0.5">
-                  ฿{(stats.inProgressAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
-              )}
+              <p className="text-2xl font-bold text-amber-600 mt-1">{stats.inProgress}</p>
               <p className="text-[11px] text-amber-600 font-medium mt-0.5 group-hover:underline flex items-center gap-1">
                 คลิกดูเอกสารรออนุมัติ &rarr;
               </p>
             </div>
-            <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
               <Clock className="w-6 h-6" />
             </div>
           </Link>
@@ -387,79 +384,23 @@ export default function DashboardPage() {
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
                 อนุมัติแล้ว (Approved)
               </p>
-              <p className="text-2xl font-bold text-emerald-600 mt-1">{stats.completed} <span className="text-sm font-medium text-emerald-500">ฉบับ</span></p>
-              {canViewCosts(user.role) && (
-                <p className="text-sm font-mono font-bold text-emerald-700 mt-0.5">
-                  ฿{(stats.completedAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
-              )}
+              <p className="text-2xl font-bold text-emerald-600 mt-1">{stats.completed}</p>
               <p className="text-[11px] text-emerald-600 font-medium mt-0.5 group-hover:underline flex items-center gap-1">
                 ฝ่ายบัญชี / พร้อมส่งลูกค้า &rarr;
               </p>
             </div>
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <CheckCircle className="w-6 h-6" />
             </div>
           </Link>
         </div>
-
-        {/* Admin-only: Employee Sales & Document Breakdown */}
-        {isAdminRole(user.role) && staffBreakdown.length > 0 && (
-          <div className="bg-white p-4 rounded-xl border border-purple-200/80 shadow-xs space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
-                <UserCheck className="w-4 h-4 text-purple-600" />
-                สรุปยอดและเอกสารแยกตามชื่อพนักงาน (เฉพาะ Admin)
-              </h3>
-              {staffFilter && (
-                <button
-                  type="button"
-                  onClick={() => setStaffFilter('')}
-                  className="text-xs font-semibold text-purple-700 hover:underline"
-                >
-                  แสดงพนักงานทุกคน
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {staffBreakdown.map((emp) => {
-                const selected = staffFilter === emp.userId;
-                return (
-                  <button
-                    key={emp.userId}
-                    type="button"
-                    onClick={() => {
-                      setStaffFilter(selected ? '' : emp.userId);
-                      setActiveTab('all');
-                    }}
-                    className={`text-left p-3 rounded-lg border transition ${
-                      selected
-                        ? 'bg-purple-50 border-purple-500 ring-1 ring-purple-400 shadow-xs'
-                        : 'bg-slate-50/70 border-slate-200 hover:border-purple-300 hover:bg-purple-50/30'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-xs text-slate-900 truncate">{emp.name}</span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
-                        {emp.totalCount} ฉบับ
-                      </span>
-                    </div>
-                    <div className="mt-1 font-mono text-xs font-bold text-purple-800">
-                      ฿{(emp.totalAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
 
         {/* Filter Toolbar */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
           {/* Row 1: Quick Tabs & Document Count */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-medium">
-              {canManageProjects(user.role) && <button
+              <button
                 onClick={() => {
                   setActiveTab('all');
                   setStaffFilter('');
@@ -471,7 +412,7 @@ export default function DashboardPage() {
                 }`}
               >
                 เอกสารทั้งหมด ({stats.total})
-              </button>}
+              </button>
               <button
                 onClick={() => {
                   setActiveTab('me');
@@ -484,19 +425,6 @@ export default function DashboardPage() {
                 }`}
               >
                 เอกสารที่ฉันสร้าง
-              </button>
-              <button
-                onClick={() => {
-                  setActiveTab('team');
-                  setStaffFilter('');
-                }}
-                className={`px-3 py-1.5 rounded-md transition ${
-                  activeTab === 'team'
-                    ? 'bg-white text-slate-900 shadow-xs font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                เอกสารที่ทีมสร้าง
               </button>
             </div>
 
@@ -526,24 +454,24 @@ export default function DashboardPage() {
                   </option>
                 ))}
               </select>
-              {canManageProjects(user.role) && <button
+              <button
                 type="button"
                 onClick={() => setShowYearModal(true)}
                 title="เพิ่มปีใหม่"
                 className="p-1.5 border border-slate-300 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-400 text-slate-600 transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-              </button>}
+              </button>
             </div>
 
             {/* Location / Customer Filter with Quick Add & Link to /locations */}
-            {canViewCustomerDirectory(user.role) && <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1">
               <select
                 value={selectedLocation}
                 onChange={(e) => setSelectedLocation(e.target.value)}
                 className="text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-700 max-w-[155px] truncate hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="">ทุกลูกค้า</option>
+                <option value="">ทุกโรงพยาบาล / ลูกค้า</option>
                 {customersList
                   .map((c) => c.name?.trim())
                   .filter(Boolean)
@@ -557,12 +485,12 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setShowLocationModal(true)}
-                title="เพิ่มลูกค้าใหม่"
+                title="เพิ่มโรงพยาบาลใหม่"
                 className="p-1.5 border border-slate-300 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-400 text-slate-600 transition"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
-            </div>}
+            </div>
 
             {/* If Admin: can filter by specific staff */}
             {isAdminRole(user.role) && usersList.length > 0 && (
@@ -587,13 +515,10 @@ export default function DashboardPage() {
               className="text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-700 hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
             >
               <option value="">ทุกสถานะ</option>
-              <option value="DRAFT">ร่างเอกสาร</option>
               <option value="IN_PROGRESS">กำลังจัดทำ</option>
-              <option value="PENDING_REVIEW">รอตรวจสอบ</option>
+              <option value="PENDING_REVIEW">รออนุมัติ</option>
+              <option value="RETURNED">ส่งกลับแก้ไข</option>
               <option value="APPROVED">อนุมัติแล้ว</option>
-              <option value="SENT">ส่งลูกค้าแล้ว</option>
-              <option value="ACCEPTED">ลูกค้ารับราคา</option>
-              <option value="CANCELLED">ยกเลิก</option>
             </select>
 
             {/* Clear Filter Button */}
@@ -648,7 +573,7 @@ export default function DashboardPage() {
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 select-none">
-                  {canViewCosts(user.role) && <th
+                  <th
                     onClick={() => toggleSort('documentNumber')}
                     className="p-3 cursor-pointer hover:bg-slate-100 whitespace-nowrap"
                   >
@@ -656,7 +581,7 @@ export default function DashboardPage() {
                       <span>เลขที่เอกสาร</span>
                       <ArrowUpDown className="w-3 h-3 text-slate-400" />
                     </div>
-                  </th>}
+                  </th>
                   <th
                     onClick={() => toggleSort('title')}
                     className="p-3 cursor-pointer hover:bg-slate-100 min-w-[200px]"
@@ -669,15 +594,6 @@ export default function DashboardPage() {
                   <th className="p-3 min-w-[150px]">ลูกค้า</th>
                   <th className="p-3 min-w-[150px]">สถานที่</th>
                   <th className="p-3 text-center whitespace-nowrap">Revision ล่าสุด</th>
-                  {canViewCosts(user.role) && <th
-                    onClick={() => toggleSort('grandTotal')}
-                    className="p-3 text-right cursor-pointer hover:bg-slate-100 whitespace-nowrap"
-                  >
-                    <div className="flex items-center justify-end gap-1">
-                      <span>ยอดรวมสุทธิ</span>
-                      <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                    </div>
-                  </th>}
                   <th className="p-3 whitespace-nowrap">ผู้จัดทำ</th>
                   <th className="p-3 whitespace-nowrap">แก้ไขล่าสุดโดย</th>
                   <th
@@ -696,13 +612,13 @@ export default function DashboardPage() {
               <tbody className="divide-y divide-slate-100">
                 {fetching ? (
                   <tr>
-                    <td colSpan={canViewCosts(user.role) ? 11 : 10} className="p-8 text-center text-slate-400">
+                    <td colSpan={10} className="p-8 text-center text-slate-400">
                       กำลังโหลดรายการเอกสาร...
                     </td>
                   </tr>
                 ) : documents.length === 0 ? (
                   <tr>
-                    <td colSpan={canViewCosts(user.role) ? 11 : 10} className="p-12 text-center text-slate-400">
+                    <td colSpan={10} className="p-12 text-center text-slate-400">
                       ไม่พบเอกสารตามเงื่อนไขที่เลือก
                     </td>
                   </tr>
@@ -771,7 +687,6 @@ export default function DashboardPage() {
                         <td className="p-3 text-center whitespace-nowrap">
                           <Link
                             href={`/documents/${doc.id}/print${latestRev?.id ? `?revId=${latestRev.id}` : ''}`}
-                            target="_blank"
                             title="คลิกเพื่อเปิดเอกสาร PDF เวอร์ชันล่าสุดโดยตรง"
                             className="group inline-flex flex-col items-center hover:opacity-80 transition cursor-pointer"
                           >
@@ -789,15 +704,6 @@ export default function DashboardPage() {
                             </div>
                           )}
                         </td>
-
-                        {canViewCosts(user.role) && <td className="p-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
-                          {typeof latestRev.grandTotal === 'number'
-                            ? `฿${latestRev.grandTotal.toLocaleString('th-TH', {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}`
-                            : '-'}
-                        </td>}
 
                         <td className="p-3 text-slate-700 whitespace-nowrap">
                           {doc.createdBy?.name || '-'}
@@ -818,33 +724,42 @@ export default function DashboardPage() {
                         </td>
 
                         <td className="p-3 text-center whitespace-nowrap">
-                          <StatusBadge status={doc.status} />
+                          <div className="inline-flex flex-col items-center">
+                            <StatusBadge status={doc.status} />
+                            {doc.status === 'RETURNED' && doc.returnReason && (
+                              <span
+                                title={doc.returnReason}
+                                className="text-[10px] text-rose-600 max-w-[155px] truncate mt-0.5"
+                              >
+                                {doc.returnReason}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="p-3 whitespace-nowrap">
                           <div className="flex items-center justify-center gap-1">
                             {/* View Document */}
-                            {canManageDocuments(user.role) && <Link
+                            <Link
                               href={`/documents/${doc.id}`}
                               title="เปิดดูเอกสาร"
                               className="p-1.5 rounded hover:bg-blue-50 text-slate-600 hover:text-blue-600 transition"
                             >
                               <Eye className="w-4 h-4" />
-                            </Link>}
+                            </Link>
 
                             {/* Create Revision */}
-                            {canManageDocuments(user.role) && <Link
+                            <Link
                               href={`/documents/${doc.id}/revisions/new`}
                               title="สร้าง Revision ใหม่"
                               className="p-1.5 rounded hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 transition"
                             >
                               <GitBranch className="w-4 h-4" />
-                            </Link>}
+                            </Link>
 
                             {/* Print / PDF */}
                             <Link
                               href={`/documents/${doc.id}/print`}
-                              target="_blank"
                               title="พิมพ์ / ส่งออก PDF"
                               className="p-1.5 rounded hover:bg-amber-50 text-slate-600 hover:text-amber-700 transition"
                             >
@@ -945,7 +860,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 text-slate-900 font-bold">
                 <Building2 className="w-5 h-5 text-blue-600" />
-                <span>เพิ่มลูกค้าใหม่ (Add Customer)</span>
+                <span>เพิ่มโรงพยาบาล / ลูกค้าใหม่ (Add Hospital)</span>
               </div>
               <button
                 type="button"
@@ -959,12 +874,12 @@ export default function DashboardPage() {
             <form onSubmit={handleAddLocation} className="space-y-3.5 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  ชื่อลูกค้า <span className="text-red-500">*</span>
+                  ชื่อโรงพยาบาล / ลูกค้า <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="เช่น คุณสมชาย ใจดี หรือ บริษัท ตัวอย่าง จำกัด"
+                  placeholder="เช่น โรงพยาบาลเพชรเวช หรือ บริษัท โรงพยาบาลกรุงเทพ จำกัด"
                   value={newLocName}
                   onChange={(e) => setNewLocName(e.target.value)}
                   className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-600 focus:outline-none"

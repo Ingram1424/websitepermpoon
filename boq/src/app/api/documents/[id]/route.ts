@@ -1,17 +1,14 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { calculateDocumentTotals } from '@/lib/calculations';
 import { thaiBahtText } from '@/lib/bahttext';
 import { recordAuditLog } from '@/lib/audit';
 import { parseOptionalDate } from '@/lib/dateUtils';
-import { canManageDocuments } from '@/lib/roles';
-import { documentAccessWhere, redactFinancialData } from '@/lib/permissions';
-import { canViewCosts, canViewProfit } from '@/lib/roles';
-import { normalizeAttachmentFields } from '@/lib/attachmentUtils';
-import { parseBoqRowStyle, parseBoqTableStyle, serializeBoqRowStyle, serializeBoqTableStyle } from '@/lib/boqStyleUtils';
-import { canDeleteDocumentStatus } from '@/lib/documentRules';
-import { recordDocumentSequenceHighWaterMark } from '@/lib/sequence';
+import { serializeCategoriesCellStyles } from '@/lib/cellStyles';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(
   request: Request,
@@ -24,8 +21,8 @@ export async function GET(
     }
 
     const { id } = params;
-    const document = await prisma.document.findFirst({
-      where: { id, ...documentAccessWhere(currentUser) },
+    const document = await prisma.document.findUnique({
+      where: { id },
       include: {
         project: {
           select: {
@@ -71,13 +68,7 @@ export async function GET(
       return NextResponse.json({ error: 'ไม่พบเอกสารนี้ในระบบ' }, { status: 404 });
     }
 
-    return NextResponse.json({
-      document: {
-        ...redactFinancialData(document, currentUser.role),
-        financialsHidden: !canViewCosts(currentUser.role),
-        profitHidden: !canViewProfit(currentUser.role),
-      },
-    });
+    return NextResponse.json({ document });
   } catch (error) {
     console.error('Get document detail error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการโหลดข้อมูลเอกสาร' }, { status: 500 });
@@ -93,15 +84,13 @@ export async function PUT(
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (!canManageDocuments(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถแก้ไขเอกสารได้' }, { status: 403 });
-    }
 
     const { id } = params;
     const body = await request.json();
     const {
       expectedVersion,
       status,
+      returnReason,
       documentNumber,
       title,
       projectId,
@@ -134,15 +123,17 @@ export async function PUT(
       clientSignatureUrl,
       clientSignedDate,
       notes,
+      internalNotes,
+      internalReferenceImages,
       paymentTerms,
       executionDuration,
       warrantyDuration,
+      overheadType,
       overheadRate,
       vatRate,
       isVatIncluded,
       discountType,
       discountValue,
-      contractYears,
       categories,
     } = body;
 
@@ -155,6 +146,43 @@ export async function PUT(
 
     if (!existingDoc) {
       return NextResponse.json({ error: 'ไม่พบเอกสาร' }, { status: 404 });
+    }
+
+    // Fast-path: Internal-reference-only auto-save (never bumps version, never touches revisions or audit spam)
+    const bodyKeys = Object.keys(body || {});
+    const isInternalRefOnly =
+      bodyKeys.length > 0 &&
+      bodyKeys.every((k) => k === 'internalNotes' || k === 'internalReferenceImages');
+
+    if (isInternalRefOnly) {
+      const updated = await prisma.document.update({
+        where: { id },
+        data: {
+          ...(internalNotes !== undefined
+            ? {
+                internalNotes:
+                  typeof internalNotes === 'string' && internalNotes.trim()
+                    ? internalNotes.trim()
+                    : null,
+              }
+            : {}),
+          ...(internalReferenceImages !== undefined
+            ? {
+                internalReferenceImages:
+                  typeof internalReferenceImages === 'string' && internalReferenceImages.trim()
+                    ? internalReferenceImages.trim()
+                    : null,
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          internalNotes: true,
+          internalReferenceImages: true,
+          version: true,
+        },
+      });
+      return NextResponse.json({ success: true, document: updated });
     }
 
     // Optimistic Concurrency Control check
@@ -171,52 +199,46 @@ export async function PUT(
       );
     }
 
-    const categoriesProvided = categories !== undefined;
-    if (categoriesProvided && !Array.isArray(categories)) {
-      return NextResponse.json({ error: 'รายการ BOQ ต้องอยู่ในรูปแบบที่ถูกต้อง' }, { status: 400 });
-    }
-
-    const targetRevision = await prisma.documentRevision.findFirst({
-      where: { documentId: id, ...(revisionId ? { id: revisionId } : {}) },
-      orderBy: { revisionNumber: 'desc' },
-      include: {
-        categories: {
-          orderBy: { orderIndex: 'asc' },
-          include: { items: { orderBy: { orderIndex: 'asc' } } },
-        },
-      },
-    });
-    if (revisionId && !targetRevision) {
-      return NextResponse.json({ error: 'ไม่พบ Revision ที่ต้องการแก้ไข' }, { status: 404 });
-    }
-
-    const calculationCategories = categoriesProvided ? categories : targetRevision?.categories ?? [];
-    const hasFinancialChanges =
-      categoriesProvided ||
-      ['grandTotal', 'vatRate', 'isVatIncluded', 'discountType', 'discountValue', 'overheadRate', 'contractYears']
-        .some((key) => body[key] !== undefined);
-    const effectiveVatRate = vatRate !== undefined ? Number(vatRate) : targetRevision?.vatRate ?? 7;
-    const effectiveIsVatIncluded = isVatIncluded !== undefined ? Boolean(isVatIncluded) : targetRevision?.isVatIncluded ?? false;
-    const effectiveDiscountType = discountType ?? targetRevision?.discountType ?? 'PERCENT';
-    const numDiscountValue = discountValue !== undefined
-      ? Number(discountValue)
-      : targetRevision?.discountValue ?? 0;
-    const effectiveOverheadRate = overheadRate !== undefined ? Number(overheadRate) : targetRevision?.overheadRate ?? 10;
-    const effectiveContractYears = Math.min(
-      99,
-      Math.max(1, Math.floor(Number(contractYears !== undefined ? contractYears : (targetRevision?.contractYears ?? 1)) || 1))
+    // A revision is a frozen snapshot. This endpoint is also used for partial updates (status,
+    // approve, site photo, attachment, the edit page's header save), so items and money are touched
+    // ONLY when the request sends new items (categories), new pricing, or an attachment grand total.
+    // Anything not sent stays exactly as stored.
+    const hasItems = Array.isArray(categories);
+    const hasPricing = [overheadType, overheadRate, vatRate, isVatIncluded, discountType, discountValue].some(
+      (v) => v !== undefined
     );
+    const hasGrandTotal = body.grandTotal !== undefined && body.grandTotal !== null;
+    const itemsInput: any[] = hasItems ? categories : [];
 
-    // Validate discounts and items
-    if (!Number.isFinite(numDiscountValue) || numDiscountValue < 0) {
+    // Target revision: the given revisionId (must belong to this document) or the latest one
+    const targetRev = revisionId
+      ? await prisma.documentRevision.findFirst({ where: { id: revisionId, documentId: id } })
+      : await prisma.documentRevision.findFirst({
+          where: { documentId: id },
+          orderBy: { revisionNumber: 'desc' },
+        });
+    if (revisionId && !targetRev) {
+      return NextResponse.json({ error: 'ไม่พบ Revision นี้ในเอกสาร' }, { status: 400 });
+    }
+
+    // Pricing: what was sent, otherwise what the revision already has
+    const pricing = {
+      vatRate: vatRate !== undefined ? Number(vatRate) || 0 : targetRev?.vatRate ?? 7.0,
+      isVatIncluded: isVatIncluded !== undefined ? Boolean(isVatIncluded) : targetRev?.isVatIncluded ?? false,
+      discountType: (discountType !== undefined ? discountType : targetRev?.discountType) === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
+      discountValue: discountValue !== undefined ? Number(discountValue) || 0 : targetRev?.discountValue ?? 0,
+      overheadType: (overheadType !== undefined ? overheadType : targetRev?.overheadType) === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
+      overheadRate: overheadRate !== undefined ? Number(overheadRate) || 0 : targetRev?.overheadRate ?? 10.0,
+    } as const;
+
+    // Validate discounts and items (only what was sent)
+    if (pricing.discountValue < 0) {
       return NextResponse.json({ error: 'ส่วนลดต้องไม่เป็นค่าติดลบ' }, { status: 400 });
     }
-    if (effectiveDiscountType === 'PERCENT' && numDiscountValue > 100) {
+    if (pricing.discountType === 'PERCENT' && pricing.discountValue > 100) {
       return NextResponse.json({ error: 'ส่วนลดเปอร์เซ็นต์ต้องไม่เกิน 100%' }, { status: 400 });
     }
-
-    // Check negative quantities and prices
-    for (const cat of calculationCategories) {
+    for (const cat of itemsInput) {
       for (const item of (cat.items || [])) {
         if (
           Number(item.quantity) < 0 ||
@@ -229,48 +251,54 @@ export async function PUT(
       }
     }
 
-    // Calculate totals
-    const allFlatItems: any[] = [];
-    calculationCategories.forEach((cat: any) => {
-      (cat.items || []).forEach((item: any) => {
-        allFlatItems.push({
-          quantity: Number(item.quantity) || 0,
-          unitPrice: Number(item.unitPrice) || 0,
-          materialPrice: Number(item.materialPrice) || 0,
-          laborPrice: Number(item.laborPrice) || 0,
-        });
-      });
+    const attachmentTotals = (g: number) => ({
+      overheadAmount: 0,
+      subtotal: g,
+      discountAmount: 0,
+      totalBeforeVat: g,
+      vatAmount: 0,
+      grandTotal: g,
+      thaiBahtText: thaiBahtText(g),
     });
 
-    let totals: any;
-    if (!hasFinancialChanges) {
-      totals = undefined;
-    } else if (body.grandTotal !== undefined && body.grandTotal !== null && allFlatItems.length === 0) {
-      const g = Number(body.grandTotal) || 0;
-      totals = {
-        materialTotal: 0,
-        laborTotal: 0,
-        subtotal: g,
-        discountAmount: 0,
-        afterDiscount: g,
-        overheadRate: 0,
-        overheadAmount: 0,
-        totalBeforeVat: g,
-        vatAmount: 0,
-        grandTotal: g,
-        thaiBahtText: thaiBahtText(g),
-      };
-    } else {
-      totals = calculateDocumentTotals({
-        items: allFlatItems,
-        vatRate: effectiveVatRate,
-        isVatIncluded: effectiveIsVatIncluded,
-        discountType: effectiveDiscountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
-        discountValue: numDiscountValue,
-        overheadRate: effectiveOverheadRate,
-        contractYears: effectiveContractYears,
-      });
+    // Totals: recalculated only when items or pricing were sent (or an attachment grand total)
+    let totals: ReturnType<typeof attachmentTotals> | null = null;
+    if (hasItems || hasPricing) {
+      const pricedItems = hasItems
+        ? itemsInput.flatMap((cat: any) =>
+            (cat.items || []).map((item: any) => ({
+              quantity: Number(item.quantity) || 0,
+              unitPrice: Number(item.unitPrice) || 0,
+              materialPrice: Number(item.materialPrice) || 0,
+              laborPrice: Number(item.laborPrice) || 0,
+            }))
+          )
+        : targetRev
+          ? await prisma.boqItem.findMany({
+              where: { revisionId: targetRev.id },
+              select: { quantity: true, unitPrice: true, materialPrice: true, laborPrice: true },
+            })
+          : [];
+
+      if (pricedItems.length === 0 && hasGrandTotal) {
+        totals = attachmentTotals(Number(body.grandTotal) || 0);
+      } else if (pricedItems.length > 0 || hasItems) {
+        const t = calculateDocumentTotals({ items: pricedItems, ...pricing });
+        totals = {
+          overheadAmount: t.overheadAmount,
+          subtotal: t.subtotal,
+          discountAmount: t.discountAmount,
+          totalBeforeVat: t.totalBeforeVat,
+          vatAmount: t.vatAmount,
+          grandTotal: t.grandTotal,
+          thaiBahtText: t.thaiBahtText,
+        };
+      }
+      // pricing sent for a revision without items (attachment document): keep its stored totals
+    } else if (hasGrandTotal) {
+      totals = attachmentTotals(Number(body.grandTotal) || 0);
     }
+
 
     // Validate optional dates before writing
     const parsedDocDate = parseOptionalDate(documentDate, 'วันที่เอกสาร');
@@ -305,6 +333,13 @@ export async function PUT(
       newDocNumber = documentNumber.trim();
     }
 
+    const nextStatus = status || existingDoc.status;
+    const isReturning = status === 'RETURNED';
+    const isClearingReturn =
+      status !== undefined && ['PENDING_REVIEW', 'APPROVED', 'SENT', 'ACCEPTED'].includes(status);
+    const cleanedReturnReason =
+      typeof returnReason === 'string' && returnReason.trim() ? returnReason.trim() : null;
+
     // Execute atomic update
     const updated = await prisma.$transaction(async (tx) => {
       // Update parent document
@@ -313,7 +348,20 @@ export async function PUT(
         data: {
           documentNumber: newDocNumber,
           title: title ? title.trim() : existingDoc.title,
-          status: status || existingDoc.status,
+          status: nextStatus,
+          ...(isReturning
+            ? {
+                returnReason: cleanedReturnReason,
+                returnedByName: currentUser.name,
+                returnedAt: new Date(),
+              }
+            : isClearingReturn
+              ? {
+                  returnReason: null,
+                  returnedByName: null,
+                  returnedAt: null,
+                }
+              : {}),
           projectId: projectId !== undefined ? projectId : existingDoc.projectId,
           customerId: customerId !== undefined ? customerId : existingDoc.customerId,
           locationId: locationId !== undefined ? locationId : existingDoc.locationId,
@@ -324,98 +372,74 @@ export async function PUT(
           attnName: attnName !== undefined ? attnName : existingDoc.attnName,
           contactPerson: contactPerson !== undefined ? contactPerson : existingDoc.contactPerson,
           contactPhone: contactPhone !== undefined ? contactPhone : existingDoc.contactPhone,
+          ...(internalNotes !== undefined
+            ? { internalNotes: typeof internalNotes === 'string' && internalNotes.trim() ? internalNotes.trim() : null }
+            : {}),
+          ...(internalReferenceImages !== undefined
+            ? {
+                internalReferenceImages:
+                  typeof internalReferenceImages === 'string' && internalReferenceImages.trim()
+                    ? internalReferenceImages.trim()
+                    : null,
+              }
+            : {}),
           version: { increment: 1 },
           updatedById: currentUser.userId,
         },
       });
 
-      // Target revision to update (default to the latest revision or given revisionId)
-      const targetRevId = targetRevision?.id;
-      const hasAttachmentPayload =
-        body.attachments !== undefined ||
-        body.attachmentsJson !== undefined ||
-        attachmentUrl !== undefined ||
-        attachmentName !== undefined ||
-        attachmentSize !== undefined;
-      const normalizedAtt = hasAttachmentPayload
-        ? normalizeAttachmentFields(body, targetRevision ?? undefined)
-        : null;
+      // Update the target revision with ONLY the fields this request sent
+      if (targetRev) {
+        const revData: Prisma.DocumentRevisionUncheckedUpdateInput = {};
+        if (parsedDocDate.date) revData.documentDate = parsedDocDate.date;
+        if (parsedExpiryDate.date !== undefined) revData.expiryDate = parsedExpiryDate.date;
+        if (parsedPreparedDate.date !== undefined) revData.preparedDate = parsedPreparedDate.date;
+        if (parsedCheckedDate.date !== undefined) revData.checkedDate = parsedCheckedDate.date;
+        if (parsedApprovedDate.date !== undefined) revData.approvedDate = parsedApprovedDate.date;
+        if (parsedClientSignedDate.date !== undefined) revData.clientSignedDate = parsedClientSignedDate.date;
+        if (preparedBy !== undefined) revData.preparedBy = preparedBy;
+        if (preparedSignatureUrl !== undefined) revData.preparedSignatureUrl = preparedSignatureUrl;
+        if (checkedBy !== undefined) revData.checkedBy = checkedBy;
+        if (checkedSignatureUrl !== undefined) revData.checkedSignatureUrl = checkedSignatureUrl;
+        if (approvedBy !== undefined) revData.approvedBy = approvedBy;
+        if (approvedSignatureUrl !== undefined) revData.approvedSignatureUrl = approvedSignatureUrl;
+        if (clientSignerName !== undefined) revData.clientSignerName = clientSignerName;
+        if (clientSignatureUrl !== undefined) revData.clientSignatureUrl = clientSignatureUrl;
+        if (attnName !== undefined) revData.attnName = attnName;
+        if (contactPerson !== undefined) revData.contactPerson = contactPerson;
+        if (contactPhone !== undefined) revData.contactPhone = contactPhone;
+        if (sitePhotoUrl !== undefined) revData.sitePhotoUrl = sitePhotoUrl;
+        if (attachmentUrl !== undefined) revData.attachmentUrl = attachmentUrl || null;
+        if (attachmentName !== undefined) revData.attachmentName = attachmentName || null;
+        if (attachmentSize !== undefined) revData.attachmentSize = attachmentSize ? Number(attachmentSize) : null;
+        if (notes !== undefined) revData.notes = notes;
+        if (paymentTerms !== undefined) revData.paymentTerms = paymentTerms;
+        if (executionDuration !== undefined) revData.executionDuration = executionDuration;
+        if (warrantyDuration !== undefined) revData.warrantyDuration = warrantyDuration;
+        if (hasItems || hasPricing) Object.assign(revData, pricing);
+        if (hasItems) revData.snapshotData = serializeCategoriesCellStyles(itemsInput);
+        if (totals) Object.assign(revData, totals);
 
-      if (targetRevId) {
-        await tx.documentRevision.update({
-          where: { id: targetRevId },
-          data: {
-            ...(documentDate !== undefined ? { documentDate: parsedDocDate.date ?? undefined } : {}),
-            ...(expiryDate !== undefined ? { expiryDate: parsedExpiryDate.date } : {}),
-            ...(preparedBy !== undefined ? { preparedBy } : {}),
-            ...(preparedSignatureUrl !== undefined ? { preparedSignatureUrl } : {}),
-            ...(preparedDate !== undefined ? { preparedDate: parsedPreparedDate.date } : {}),
-            ...(checkedBy !== undefined ? { checkedBy } : {}),
-            ...(checkedSignatureUrl !== undefined ? { checkedSignatureUrl } : {}),
-            ...(checkedDate !== undefined ? { checkedDate: parsedCheckedDate.date } : {}),
-            ...(approvedBy !== undefined ? { approvedBy } : {}),
-            ...(approvedSignatureUrl !== undefined ? { approvedSignatureUrl } : {}),
-            ...(approvedDate !== undefined ? { approvedDate: parsedApprovedDate.date } : {}),
-            ...(clientSignerName !== undefined ? { clientSignerName } : {}),
-            ...(clientSignatureUrl !== undefined ? { clientSignatureUrl } : {}),
-            ...(clientSignedDate !== undefined ? { clientSignedDate: parsedClientSignedDate.date } : {}),
-            ...(attnName !== undefined ? { attnName } : {}),
-            ...(contactPerson !== undefined ? { contactPerson } : {}),
-            ...(contactPhone !== undefined ? { contactPhone } : {}),
-            ...(sitePhotoUrl !== undefined ? { sitePhotoUrl } : {}),
-            ...(normalizedAtt
-              ? {
-                  attachmentUrl: normalizedAtt.attachmentUrl,
-                  attachmentName: normalizedAtt.attachmentName,
-                  attachmentSize: normalizedAtt.attachmentSize,
-                  attachmentsJson: normalizedAtt.attachmentsJson,
-                }
-              : {}),
-            ...(notes !== undefined ? { notes } : {}),
-            ...(paymentTerms !== undefined ? { paymentTerms } : {}),
-            ...(executionDuration !== undefined ? { executionDuration } : {}),
-            ...(warrantyDuration !== undefined ? { warrantyDuration } : {}),
-            ...(body.tableStyleJson !== undefined
-              ? { tableStyleJson: serializeBoqTableStyle(parseBoqTableStyle(body.tableStyleJson)) }
-              : {}),
-            ...(totals ? {
-              vatRate: effectiveVatRate,
-              isVatIncluded: effectiveIsVatIncluded,
-              discountType: effectiveDiscountType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT',
-              discountValue: numDiscountValue,
-              overheadRate: effectiveOverheadRate,
-              contractYears: effectiveContractYears,
-              overheadAmount: totals.overheadAmount,
-              subtotal: totals.subtotal,
-              discountAmount: totals.discountAmount,
-              totalBeforeVat: totals.totalBeforeVat,
-              vatAmount: totals.vatAmount,
-              grandTotal: totals.grandTotal,
-              thaiBahtText: totals.thaiBahtText,
-            } : {}),
-          },
-        });
+        if (Object.keys(revData).length > 0) {
+          await tx.documentRevision.update({ where: { id: targetRev.id }, data: revData });
+        }
 
-        if (categoriesProvided) {
-          // Replace categories and items cleanly for this revision
-          await tx.boqCategory.deleteMany({
-            where: { revisionId: targetRevId },
-          });
+        // Replace categories and items only when new items were sent
+        if (hasItems) {
+          await tx.boqCategory.deleteMany({ where: { revisionId: targetRev.id } });
 
-          for (let cIdx = 0; cIdx < categories.length; cIdx++) {
-            const catData = categories[cIdx];
+          for (let cIdx = 0; cIdx < itemsInput.length; cIdx++) {
+            const catData = itemsInput[cIdx];
             const catItems = catData.items || [];
             let catSubtotal = 0;
 
-            const catStyleJson = serializeBoqRowStyle(parseBoqRowStyle(catData.styleJson));
-
             const category = await tx.boqCategory.create({
               data: {
-                revisionId: targetRevId,
+                revisionId: targetRev.id,
+                itemCode: catData.itemCode !== undefined ? catData.itemCode : null,
                 name: catData.name || `หมวดงานที่ ${cIdx + 1}`,
                 orderIndex: cIdx,
                 subtotal: 0,
-                styleJson: catStyleJson,
               },
             });
 
@@ -435,16 +459,16 @@ export async function PUT(
               }
 
               catSubtotal += amt;
-              const itemStyleJson = serializeBoqRowStyle(parseBoqRowStyle(item.styleJson));
 
               await tx.boqItem.create({
                 data: {
-                  revisionId: targetRevId,
+                  revisionId: targetRev.id,
                   categoryId: category.id,
                   itemNo: item.itemNo || iIdx + 1,
+                  itemCode: item.itemCode !== undefined ? item.itemCode : null,
                   description: item.description || '',
                   specification: item.specification || null,
-                  unit: item.unit || 'งาน',
+                  unit: item.unit !== undefined && item.unit !== null ? String(item.unit).trim() : '',
                   quantity: qty,
                   materialPrice: matPrice,
                   materialAmount: matAmt,
@@ -453,7 +477,6 @@ export async function PUT(
                   unitPrice: unitPrice,
                   amount: amt,
                   notes: item.notes || null,
-                  styleJson: itemStyleJson,
                   orderIndex: iIdx,
                 },
               });
@@ -467,14 +490,21 @@ export async function PUT(
         }
       }
 
+
       return doc;
     });
 
     await recordAuditLog({
       documentId: id,
       userId: currentUser.userId,
-      action: 'EDIT_DOCUMENT',
-      details: `แก้ไขเอกสาร ${updated.documentNumber}${totals ? ` (ยอดรวมสุทธิ ${totals.grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท)` : ''}`,
+      action: isReturning ? 'RETURN_DOCUMENT' : 'EDIT_DOCUMENT',
+      details: isReturning
+        ? cleanedReturnReason
+          ? `ส่งกลับแก้ไขเอกสาร ${updated.documentNumber} — หมายเหตุ: ${cleanedReturnReason}`
+          : `ส่งกลับแก้ไขเอกสาร ${updated.documentNumber}`
+        : totals
+          ? `แก้ไขเอกสาร ${updated.documentNumber} (ยอดรวมสุทธิ ${totals.grandTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท)`
+          : `แก้ไขเอกสาร ${updated.documentNumber} (ไม่เปลี่ยนรายการและยอดเงิน)`,
     });
 
     return NextResponse.json({ success: true, document: updated });
@@ -493,54 +523,31 @@ export async function DELETE(
     if (!currentUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (!canManageDocuments(currentUser.role)) {
-      return NextResponse.json({ error: 'เฉพาะ Admin หรือ Staff เท่านั้นที่สามารถลบเอกสารได้' }, { status: 403 });
-    }
 
     const { id } = params;
-    const body = await request.json().catch(() => ({}));
     const document = await prisma.document.findUnique({
       where: { id },
-      select: { id: true, documentNumber: true, documentType: true, status: true },
+      select: { id: true, documentNumber: true, status: true },
     });
 
     if (!document) {
       return NextResponse.json({ error: 'ไม่พบเอกสาร' }, { status: 404 });
     }
 
-    if (!canDeleteDocumentStatus(document.status)) {
+    // Only unsent draft / in-progress documents can be deleted.
+    // Once submitted for approval or approved (or returned after submission), deletion is strictly forbidden.
+    if (!['DRAFT', 'IN_PROGRESS'].includes(document.status)) {
       return NextResponse.json(
-        { error: 'ไม่สามารถลบเอกสารที่ส่งรออนุมัติ อนุมัติแล้ว หรือส่งกลับแก้ไขได้ (ลบได้เฉพาะเอกสารร่าง / กำลังจัดทำเท่านั้น)' },
+        { error: 'ไม่สามารถลบเอกสารที่ส่งรออนุมัติหรืออนุมัติแล้วได้ (ลบได้เฉพาะเอกสารร่างที่ยังไม่ส่งอนุมัติเท่านั้น)' },
         { status: 403 }
       );
     }
 
-    const confirmDocNumber = typeof body?.confirmDocumentNumber === 'string'
-      ? body.confirmDocumentNumber.trim()
-      : '';
-    if (confirmDocNumber !== document.documentNumber) {
-      return NextResponse.json(
-        { error: 'กรุณายืนยันการลบครบ 3 ขั้นตอนและระบุเลขที่เอกสารให้ตรงกัน' },
-        { status: 400 }
-      );
-    }
-
-    // Preserve monotonic high-water mark before deleting so deleted numbers are NEVER recycled
-    await prisma.$transaction(async (tx) => {
-      await recordDocumentSequenceHighWaterMark(tx, {
-        docType: (document.documentType === 'QUOTATION' ? 'QUOTATION' : 'BOQ'),
-        documentNumber: document.documentNumber,
-      });
-
-      await tx.document.delete({
-        where: { id },
-      });
+    await prisma.document.delete({
+      where: { id },
     });
 
-    return NextResponse.json({
-      success: true,
-      message: `ลบเอกสาร ${document.documentNumber} เรียบร้อยแล้ว (เลขที่เอกสารนี้จะไม่ถูกนำมารันซ้ำ และเลขที่ฉบับอื่นจะไม่เปลี่ยนแปลง)`,
-    });
+    return NextResponse.json({ success: true, message: `ลบเอกสาร ${document.documentNumber} เรียบร้อยแล้ว` });
   } catch (error) {
     console.error('Delete document error:', error);
     return NextResponse.json({ error: 'เกิดข้อผิดพลาดในการยกเลิกเอกสาร' }, { status: 500 });

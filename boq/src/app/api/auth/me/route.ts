@@ -11,11 +11,11 @@ export async function GET() {
   return NextResponse.json({
     user: {
       id: user.userId,
+      userId: user.userId,
       username: user.username,
       name: user.name,
       role: user.role,
       email: user.email,
-      customerId: user.customerId,
     },
   });
 }
