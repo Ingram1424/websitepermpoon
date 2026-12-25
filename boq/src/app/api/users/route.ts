@@ -30,8 +30,19 @@ export async function GET() {
       },
     });
 
+    // เข้าสู่ระบบสำเร็จล่าสุดของแต่ละบัญชี (ใช้แสดงสถานะ "เข้าใช้งานอยู่")
+    const lastLogins = await prisma.loginLog.groupBy({
+      by: ['userId'],
+      where: { success: true, userId: { not: null } },
+      _max: { createdAt: true },
+    });
+    const lastLoginMap = new Map<string, Date | null>(
+      lastLogins.map((l: any) => [l.userId as string, l._max.createdAt as Date | null])
+    );
+
     const users = rawUsers.map(({ encryptedPassword, ...u }: any) => ({
       ...u,
+      lastLoginAt: lastLoginMap.get(u.id) ?? null,
       ...(isAdmin ? { password: decryptStoredPassword(encryptedPassword) } : {}),
     }));
 
@@ -52,7 +63,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { username, password, email, name, role = 'staff' } = body;
 
-    if (!username || !password || !name) {
+    if (!username || !password || !name || !email) {
       return NextResponse.json({ error: 'กรุณากรอกข้อมูลผู้ใช้ให้ครบถ้วน' }, { status: 400 });
     }
     const pwError = validatePassword(password);
@@ -61,13 +72,14 @@ export async function POST(request: Request) {
     }
 
     const cleanUsername = String(username).trim().replace(/^@/, '');
-    const cleanEmail = email && String(email).trim() ? String(email).trim() : null;
+    const cleanEmail = String(email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 150) {
+      return NextResponse.json({ error: 'รูปแบบอีเมลไม่ถูกต้อง' }, { status: 400 });
+    }
 
     const existing = await prisma.user.findFirst({
       where: {
-        OR: cleanEmail
-          ? [{ username: cleanUsername }, { email: cleanEmail }]
-          : [{ username: cleanUsername }],
+        OR: [{ username: cleanUsername }, { email: cleanEmail }],
       },
     });
 
@@ -165,8 +177,11 @@ export async function PUT(request: Request) {
     }
 
     if (email !== undefined) {
-      const cleanEmail = String(email || '').trim() || null;
-      if (cleanEmail) {
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 150) {
+        return NextResponse.json({ error: 'ต้องระบุอีเมลที่รูปแบบถูกต้อง' }, { status: 400 });
+      }
+      {
         const existingEmail = await prisma.user.findFirst({
           where: {
             email: cleanEmail,

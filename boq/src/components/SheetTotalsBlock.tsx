@@ -83,7 +83,7 @@ export function SheetTotalsBlock({
 
   return (
     <div className="border-t border-slate-300 text-xs" data-testid="sheet-totals-block">
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(170px,230px)_minmax(110px,150px)]">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(132px,150px)_minmax(84px,110px)] sm:grid-cols-[minmax(0,1fr)_minmax(170px,230px)_minmax(110px,150px)]">
         <div className={LABEL}>รวมค่าวัสดุและอุปกรณ์ (Material)</div>
         <div className={CONTROL} />
         <div className={AMOUNT} data-total="materialTotal">

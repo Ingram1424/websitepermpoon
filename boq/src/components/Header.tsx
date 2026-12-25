@@ -45,7 +45,7 @@ export function Header({
   const breadcrumbs = getBreadcrumbs();
 
   return (
-    <header className="no-print bg-white border-b border-slate-200 px-6 py-4 sticky top-0 z-30 shadow-xs">
+    <header className="no-print bg-white border-b border-slate-200 px-4 py-3 md:px-6 md:py-4 md:sticky md:top-0 z-30 shadow-xs">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           {/* Breadcrumbs */}

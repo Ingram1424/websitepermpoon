@@ -154,6 +154,21 @@ export function Sidebar() {
     },
   ];
 
+  // บัญชีที่ยังไม่มีอีเมล: เปิดหน้าโปรไฟล์ให้กรอกทันทีหลังเข้าสู่ระบบ
+  useEffect(() => {
+    if (user && !user.email) {
+      setProfileName(user.name || '');
+      setProfileUsername(user.username || '');
+      setProfileEmail('');
+      setProfilePassword('');
+      setProfileCurrentPassword('');
+      setProfileSuccess('');
+      setProfileError('บัญชีนี้ยังไม่มีอีเมล กรุณากรอกอีเมลของคุณเพื่อใช้ยืนยันตัวตน');
+      setShowProfileModal(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.email]);
+
   const handleOpenProfileModal = () => {
     if (!user) return;
     setProfileName(user.name || '');
@@ -179,6 +194,11 @@ export function Sidebar() {
       return;
     }
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profileEmail.trim())) {
+      setProfileError('กรุณากรอกอีเมลของคุณให้ถูกต้อง (ใช้ยืนยันตัวตนและเข้าสู่ระบบ)');
+      return;
+    }
+
     if (profilePassword.trim() && !profileCurrentPassword.trim()) {
       setProfileError('กรุณากรอกรหัสผ่านเดิมเพื่อยืนยันการเปลี่ยนรหัสผ่าน');
       return;
@@ -196,6 +216,7 @@ export function Sidebar() {
           id: user.id,
           name: profileName.trim(),
           username: profileUsername.trim(),
+          email: profileEmail.trim(),
           password: profilePassword.trim() || undefined,
           currentPassword: profileCurrentPassword.trim() || undefined,
         }),
@@ -545,6 +566,20 @@ export function Sidebar() {
                     className="w-full pl-7 pr-3 py-2 border border-slate-300 rounded-lg text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  อีเมล (ใช้ยืนยันตัวตนและเข้าสู่ระบบ) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={profileEmail}
+                  onChange={(e) => setProfileEmail(e.target.value)}
+                  placeholder="name@company.com"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                />
               </div>
 
               <div className="border-t border-slate-100 pt-3">

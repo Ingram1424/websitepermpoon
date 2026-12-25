@@ -8,6 +8,7 @@ import { Header } from '@/components/Header';
 import { StatusBadge, DocTypeBadge, RevisionBadge } from '@/components/StatusBadge';
 import { parseSitePhotos, serializeSitePhotos } from '@/lib/photoUtils';
 import QuotationPaper from '@/components/QuotationPaper';
+import ScaleToFit from '@/components/ScaleToFit';
 import { InternalReferencePanel } from '@/components/InternalReferencePanel';
 import {
   InternalReferenceImage,
@@ -1119,11 +1120,13 @@ export default function DocumentDetailPage() {
                 {/* The Quotation Paper Sheet + Optional Internal Reference Panel */}
                 <div className="flex flex-col xl:flex-row gap-6 items-start justify-center">
                   <div className="flex-1 min-w-0 w-full">
-                    <QuotationPaper
+                    <ScaleToFit>
+                      <QuotationPaper
                       document={document}
                       activeRev={activeRev}
                       company={settings}
                     />
+                    </ScaleToFit>
                   </div>
                   {showRefPanel && (
                     <div className="w-full xl:w-[340px] shrink-0 space-y-4">

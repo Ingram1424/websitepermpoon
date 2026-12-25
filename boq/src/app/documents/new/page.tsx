@@ -43,6 +43,7 @@ import { categoriesToExcelRows, excelRowsToCategories } from '@/lib/excelBoqMapp
 import { SheetHeaderBlock, SheetHeaderField } from '@/components/SheetHeaderBlock';
 import { SheetTotalsBlock } from '@/components/SheetTotalsBlock';
 import QuotationPaper from '@/components/QuotationPaper';
+import ScaleToFit from '@/components/ScaleToFit';
 import { InternalReferencePanel } from '@/components/InternalReferencePanel';
 import { InternalReferenceImage, serializeInternalReferences } from '@/lib/referenceUtils';
 
@@ -1129,11 +1130,13 @@ function NewDocumentForm() {
 
           {creationMode === 'table' && sheetView === 'preview' && (
             <div className="bg-slate-200/70 p-4 overflow-x-auto" data-testid="sheet-paper-preview">
-              <QuotationPaper
+              <ScaleToFit>
+                <QuotationPaper
                 document={previewDocument}
                 activeRev={previewRevision}
                 company={companySettings || undefined}
               />
+              </ScaleToFit>
             </div>
           )}
         </div>

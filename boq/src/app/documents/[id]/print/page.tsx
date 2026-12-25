@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Printer, ArrowLeft, FileText, ExternalLink, Download } from 'lucide-react';
 import Link from 'next/link';
 import QuotationPaper from '@/components/QuotationPaper';
+import ScaleToFit from '@/components/ScaleToFit';
 
 function DocumentPrintContent() {
   const { id } = useParams() as { id: string };
@@ -354,7 +355,9 @@ function DocumentPrintContent() {
 
       {/* Form View (Unified Multi-Page A4 Quotation Sheet) */}
       {printView === 'form' && (
-        <QuotationPaper document={document} activeRev={activeRev} company={company} />
+        <ScaleToFit>
+          <QuotationPaper document={document} activeRev={activeRev} company={company} />
+        </ScaleToFit>
       )}
     </div>
   );

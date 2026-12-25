@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Header } from '@/components/Header';
 import { isAdminRole, getRoleLabel } from '@/lib/roles';
-import { UserCog, Plus, Shield, User, CheckCircle, XCircle, X, Edit2, Trash2, Eye, EyeOff, Copy, Check } from 'lucide-react';
+import { UserCog, Plus, Shield, User, CheckCircle, XCircle, X, Edit2, Trash2, Eye, EyeOff, Copy, Check, History } from 'lucide-react';
 
 export default function UsersPage() {
   const { user, loading, refreshUser } = useAuth();
@@ -15,6 +15,34 @@ export default function UsersPage() {
   const [fetching, setFetching] = useState(true);
   const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({});
   const [copiedPasswordId, setCopiedPasswordId] = useState<string | null>(null);
+
+  // ประวัติการเข้าสู่ระบบ
+  const [loginTarget, setLoginTarget] = useState<any | null>(null);
+  const [loginLogs, setLoginLogs] = useState<any[]>([]);
+  const [loginLoading, setLoginLoading] = useState(false);
+
+  const openLoginHistory = async (target: any) => {
+    setLoginTarget(target);
+    setLoginLogs([]);
+    setLoginLoading(true);
+    try {
+      const res = await fetch(`/api/users/logins?userId=${encodeURIComponent(target.id)}&limit=${target.id === 'all' ? 200 : 100}`);
+      const data = await res.json();
+      if (res.ok) setLoginLogs(data.logs || []);
+      else alert(data.error || 'โหลดประวัติไม่สำเร็จ');
+    } catch {
+      alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const REASONS: Record<string, string> = {
+    WRONG_PASSWORD: 'รหัสผ่านไม่ถูกต้อง',
+    SUSPENDED: 'บัญชีถูกระงับ',
+    RATE_LIMITED: 'ถูกล็อกชั่วคราว (ลองผิดหลายครั้ง)',
+    UNKNOWN_USER: 'ไม่พบบัญชี',
+  };
 
   const toggleRevealPassword = (id: string) => {
     setRevealedPasswords((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -79,7 +107,7 @@ export default function UsersPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username || !password || !name) return;
+    if (!username || !password || !name || !email) return;
     setSaving(true);
     try {
       const res = await fetch('/api/users', {
@@ -87,6 +115,7 @@ export default function UsersPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: username.trim(),
+          email: email.trim(),
           password: password.trim(),
           name: name.trim(),
           role,
@@ -96,6 +125,7 @@ export default function UsersPage() {
       if (res.ok && data.success) {
         setShowModal(false);
         setUsername('');
+        setEmail('');
         setPassword('');
         setName('');
         loadUsers();
@@ -122,7 +152,7 @@ export default function UsersPage() {
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editId || !editName.trim() || !editUsername.trim()) {
+    if (!editId || !editName.trim() || !editUsername.trim() || !editEmail.trim()) {
       alert('กรุณากรอกชื่อและชื่อผู้ใช้งาน (Username)');
       return;
     }
@@ -141,6 +171,7 @@ export default function UsersPage() {
           id: editId,
           name: editName.trim(),
           username: editUsername.trim(),
+          email: editEmail.trim(),
           ...(isAdminRole(user?.role) ? { role: editRole } : {}),
           ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
           ...(editId === user?.id && editPassword.trim() ? { currentPassword: editCurrentPassword.trim() } : {}),
@@ -213,6 +244,14 @@ export default function UsersPage() {
         subtitle="แก้ไขข้อมูลพนักงาน กำหนดสิทธิ์ Admin / Admin Project / Staff และจัดการสถานะการใช้งาน"
         actions={
           isAdminRole(user?.role) ? (
+            <div className="flex items-center gap-2">
+            <button
+              onClick={() => openLoginHistory({ id: 'all', name: 'ทุกบัญชี' })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold border border-slate-300 shadow-xs"
+            >
+              <History className="w-4 h-4" />
+              ประวัติเข้าใช้ทุกบัญชี
+            </button>
             <button
               onClick={() => setShowModal(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs"
@@ -220,6 +259,7 @@ export default function UsersPage() {
               <Plus className="w-4 h-4" />
               เพิ่มบัญชีผู้ใช้ใหม่
             </button>
+            </div>
           ) : undefined
         }
       />
@@ -249,7 +289,24 @@ export default function UsersPage() {
                 users.map((u) => (
                   <tr key={u.id} className="hover:bg-slate-50 transition">
                     <td className="p-3 font-bold text-slate-800">{u.name}</td>
-                    <td className="p-3 font-mono text-slate-600">@{u.username}</td>
+                    <td className="p-3 font-mono text-slate-600">
+                      <div>@{u.username}</div>
+                      <div className="text-xs text-slate-500">{u.email || <span className="text-rose-500">ยังไม่มีอีเมล</span>}</div>
+                      {(() => {
+                        if (!u.lastLoginAt) return <div className="mt-1 text-[10px] text-slate-400 font-sans">ยังไม่เคยเข้าสู่ระบบ</div>;
+                        const t = new Date(u.lastLoginAt);
+                        const active = u.isActive && Date.now() - t.getTime() < 12 * 60 * 60 * 1000; // อายุ session 12 ชม.
+                        return (
+                          <div className="mt-1 flex items-center gap-1.5 text-[10px] font-sans">
+                            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full font-semibold ${active ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                              {active ? 'เข้าใช้งานอยู่' : 'ออฟไลน์'}
+                            </span>
+                            <span className="text-slate-500">เข้าล่าสุด {t.toLocaleString('th-TH')}</span>
+                          </div>
+                        );
+                      })()}
+                    </td>
                     {isAdminRole(user.role) && (
                       <td className="p-3">
                         <div className="inline-flex items-center gap-2">
@@ -362,6 +419,16 @@ export default function UsersPage() {
                     </td>
                     <td className="p-3 text-center">
                       <div className="flex items-center justify-center gap-1.5">
+                        {(isAdminRole(user.role) || u.id === user.id) && (
+                          <button
+                            onClick={() => openLoginHistory(u)}
+                            className="px-2.5 py-1 rounded text-[11px] font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 transition"
+                            title="ดูประวัติการเข้าสู่ระบบของบัญชีนี้"
+                          >
+                            <History className="w-3 h-3" />
+                            ประวัติเข้าใช้
+                          </button>
+                        )}
                         {(isAdminRole(user.role) || u.id === user.id) ? (
                           <button
                             onClick={() => handleOpenEdit(u)}
@@ -406,6 +473,69 @@ export default function UsersPage() {
         </div>
       </div>
 
+      {loginTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full p-6 border border-slate-200 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+              <div>
+                <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                  <History className="w-4 h-4 text-slate-600" />
+                  {loginTarget.id === 'all' ? 'ประวัติการเข้าสู่ระบบของทุกบัญชี' : `ประวัติการเข้าสู่ระบบ: ${loginTarget.name}`}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">{loginTarget.id === 'all' ? 'รวมทุกคน (รวมครั้งที่กรอกอีเมลที่ไม่มีในระบบ) · ล่าสุดไม่เกิน 200 รายการ' : `${loginTarget.email || '@' + loginTarget.username} · ล่าสุดไม่เกิน 100 รายการ`}</p>
+              </div>
+              <button onClick={() => setLoginTarget(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-auto text-xs">
+              <table className="w-full text-left">
+                <thead className="sticky top-0 bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="p-2">วันเวลา</th>
+                    {loginTarget.id === 'all' && <th className="p-2">บัญชี</th>}
+                    <th className="p-2">ผลลัพธ์</th>
+                    <th className="p-2">IP</th>
+                    <th className="p-2">อุปกรณ์ / เบราว์เซอร์</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loginLoading ? (
+                    <tr><td colSpan={loginTarget.id === 'all' ? 5 : 4} className="p-6 text-center text-slate-400">กำลังโหลด...</td></tr>
+                  ) : loginLogs.length === 0 ? (
+                    <tr><td colSpan={loginTarget.id === 'all' ? 5 : 4} className="p-6 text-center text-slate-400">ยังไม่มีประวัติการเข้าสู่ระบบ (บันทึกตั้งแต่เปิดฟังก์ชันนี้)</td></tr>
+                  ) : (
+                    loginLogs.map((l) => (
+                      <tr key={l.id}>
+                        <td className="p-2 whitespace-nowrap">{new Date(l.createdAt).toLocaleString('th-TH')}</td>
+                        {loginTarget.id === 'all' && (
+                          <td className="p-2">
+                            {l.user ? (
+                              <><div className="font-semibold text-slate-800">{l.user.name}</div><div className="text-[10px] text-slate-500">{l.user.email || '@' + l.user.username}</div></>
+                            ) : (
+                              <span className="text-slate-500 italic">{l.identifier} (ไม่พบบัญชี)</span>
+                            )}
+                          </td>
+                        )}
+                        <td className="p-2 whitespace-nowrap">
+                          {l.success ? (
+                            <span className="text-emerald-700 font-semibold">เข้าสู่ระบบสำเร็จ</span>
+                          ) : (
+                            <span className="text-rose-700 font-semibold">ไม่สำเร็จ{l.reason ? ` · ${REASONS[l.reason] || l.reason}` : ''}</span>
+                          )}
+                        </td>
+                        <td className="p-2 font-mono">{l.ip || '-'}</td>
+                        <td className="p-2 text-slate-500 max-w-[260px] truncate" title={l.userAgent || ''}>{l.userAgent || '-'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
@@ -446,6 +576,19 @@ export default function UsersPage() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="เช่น somsak_j"
+                    className="w-full border border-slate-300 rounded p-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    อีเมล (ใช้เข้าสู่ระบบ) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@company.com"
                     className="w-full border border-slate-300 rounded p-2"
                   />
                 </div>
@@ -545,7 +688,21 @@ export default function UsersPage() {
                     className="w-full border border-slate-300 rounded p-2 pl-7 font-mono focus:ring-1 focus:ring-blue-500 focus:outline-none"
                   />
                 </div>
-                <p className="text-[10px] text-slate-400 mt-0.5">ใช้สำหรับเข้าสู่ระบบ (ระบบจะตัดเครื่องหมาย @ ให้อัตโนมัติ)</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">ชื่อที่แสดงในระบบ (ระบบจะตัดเครื่องหมาย @ ให้อัตโนมัติ)</p>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  อีเมล (ใช้เข้าสู่ระบบ) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="name@company.com"
+                  className="w-full border border-slate-300 rounded p-2 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                />
               </div>
 
               <div>

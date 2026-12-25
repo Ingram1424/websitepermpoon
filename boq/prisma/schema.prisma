@@ -26,6 +26,7 @@ model User {
   createdRevisions DocumentRevision[] @relation("RevisionCreator")
   templates        DocumentTemplate[]
   auditLogs        AuditLog[]
+  loginLogs        LoginLog[]
 }
 
 model Customer {
@@ -247,6 +248,21 @@ model AuditLog {
   action     String    // CREATE_DOCUMENT, EDIT_DOCUMENT, DUPLICATE_DOCUMENT, CREATE_REVISION, DOWNLOAD_PDF, CHANGE_STATUS, CANCEL_DOCUMENT, UPDATE_PROJECT
   details    String
   createdAt  DateTime  @default(now())
+}
+
+// ประวัติการเข้าสู่ระบบ (สำเร็จ/ไม่สำเร็จ) ต่อบัญชี
+model LoginLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  identifier String   // อีเมล/ชื่อผู้ใช้ที่กรอกตอนล็อกอิน
+  success    Boolean
+  reason     String?  // WRONG_PASSWORD | UNKNOWN_USER | SUSPENDED | RATE_LIMITED
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model DocumentSequence {

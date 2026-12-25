@@ -45,6 +45,7 @@ import { hydrateCategoriesWithCellStyles } from '@/lib/cellStyles';
 import { SheetHeaderBlock, SheetHeaderField } from '@/components/SheetHeaderBlock';
 import { SheetTotalsBlock } from '@/components/SheetTotalsBlock';
 import QuotationPaper from '@/components/QuotationPaper';
+import ScaleToFit from '@/components/ScaleToFit';
 import { InternalReferencePanel } from '@/components/InternalReferencePanel';
 import {
   InternalReferenceImage,
@@ -1390,11 +1391,13 @@ export default function EditDocumentPage() {
 
           {creationMode === 'table' && sheetView === 'preview' && (
             <div className="bg-slate-200/70 p-4 overflow-x-auto" data-testid="sheet-paper-preview">
-              <QuotationPaper
+              <ScaleToFit>
+                <QuotationPaper
                 document={previewDocument}
                 activeRev={previewRevision}
                 company={companySettings || undefined}
               />
+              </ScaleToFit>
             </div>
           )}
         </div>
