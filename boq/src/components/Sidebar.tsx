@@ -73,6 +73,22 @@ export function Sidebar() {
     setMobileOpen(false);
   }, [pathname]);
 
+  // บัญชีที่ยังไม่มีอีเมล: เปิดหน้าโปรไฟล์ให้กรอกทันทีหลังเข้าสู่ระบบ
+  // (ต้องอยู่ก่อน early return ด้านล่าง ไม่งั้นจำนวน hook ไม่คงที่ → React error #310)
+  useEffect(() => {
+    if (user && !user.email) {
+      setProfileName(user.name || '');
+      setProfileUsername(user.username || '');
+      setProfileEmail('');
+      setProfilePassword('');
+      setProfileCurrentPassword('');
+      setProfileSuccess('');
+      setProfileError('บัญชีนี้ยังไม่มีอีเมล กรุณากรอกอีเมลของคุณเพื่อใช้ยืนยันตัวตน');
+      setShowProfileModal(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.email]);
+
   // Hide sidebar completely on login page (must be AFTER all hooks)
   if (pathname === '/login') {
     return null;
@@ -153,21 +169,6 @@ export function Sidebar() {
       ],
     },
   ];
-
-  // บัญชีที่ยังไม่มีอีเมล: เปิดหน้าโปรไฟล์ให้กรอกทันทีหลังเข้าสู่ระบบ
-  useEffect(() => {
-    if (user && !user.email) {
-      setProfileName(user.name || '');
-      setProfileUsername(user.username || '');
-      setProfileEmail('');
-      setProfilePassword('');
-      setProfileCurrentPassword('');
-      setProfileSuccess('');
-      setProfileError('บัญชีนี้ยังไม่มีอีเมล กรุณากรอกอีเมลของคุณเพื่อใช้ยืนยันตัวตน');
-      setShowProfileModal(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, user?.email]);
 
   const handleOpenProfileModal = () => {
     if (!user) return;
